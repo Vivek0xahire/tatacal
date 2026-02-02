@@ -1,0 +1,175 @@
+import { db, collection, getDocs, addDoc, doc, deleteDoc, updateDoc } from './firebaseConfig';
+import { 
+  getAllBills, saveBill, updateBillSyncStatus, 
+  getPreOrders, savePreOrder, updatePreOrderSyncStatus,
+  getUpiIds, addUpiId, updateUpiSyncStatus
+} from './database';
+
+const BILLS_COLLECTION = 'user_bills';
+const PREORDERS_COLLECTION = 'user_preorders';
+const UPI_COLLECTION = 'user_upi_ids';
+
+export const syncData = async () => {
+  const status = { bills: 0, preorders: 0, upi: 0, errors: [] };
+
+  try {
+    // 1. Sync Bills
+    await syncCollection(
+        BILLS_COLLECTION, 
+        getAllBills, 
+        (res) => res.bills, 
+        saveBill, 
+        updateBillSyncStatus, 
+        (count) => status.bills = count
+    );
+
+    // 2. Sync Pre-Orders
+    await syncCollection(
+        PREORDERS_COLLECTION, 
+        async () => {
+            const res = await getPreOrders('All');
+            return { success: res.success, items: res.orders };
+        }, 
+        (res) => res.items, 
+        savePreOrder, 
+        updatePreOrderSyncStatus, 
+        (count) => status.preorders = count
+    );
+
+    // 3. Sync UPI IDs
+    await syncCollection(
+        UPI_COLLECTION, 
+        async () => {
+            const res = await getUpiIds();
+            return { success: res.success, items: res.ids };
+        },
+        (res) => res.items,
+        async (data) => {
+            // saveUpi if not exists logic
+            return await addUpiId(data.value, data.label);
+        },
+        updateUpiSyncStatus,
+        (count) => status.upi = count
+    );
+
+    return { success: true, status };
+  } catch (error) {
+    console.error('Global Sync Error:', error);
+    return { success: false, error: error.message };
+  }
+};
+
+// Generic Sync Function with UUID Support
+async function syncCollection(collName, fetchLocal, extractItems, saveLocal, updateId, setCount) {
+    // Fetch Remote
+    const querySnapshot = await getDocs(collection(db, collName));
+    const remoteItems = [];
+    querySnapshot.forEach((doc) => {
+      remoteItems.push({ id: doc.id, ...doc.data() });
+    });
+
+    // Fetch Local
+    const localResult = await fetchLocal();
+    if (!localResult.success) return;
+    const localItems = extractItems(localResult);
+
+    // UPLOAD: Local -> Remote
+    let uploaded = 0;
+    for (const local of localItems) {
+      if (local.firebaseId) continue;
+      
+      // Match strategy: UUID first (most reliable), then fallback to field combination
+      let existsRemote = null;
+      
+      if (local.uuid) {
+        // Primary: Match by UUID
+        existsRemote = remoteItems.find(r => r.uuid === local.uuid);
+      } else {
+        // Fallback for old data without UUID
+        if (collName === BILLS_COLLECTION) {
+          existsRemote = remoteItems.find(r => 
+            r.clientName === local.clientName && 
+            r.date === local.date && 
+            Math.abs(r.totalAmount - local.totalAmount) < 0.01
+          );
+        } else if (collName === PREORDERS_COLLECTION) {
+          existsRemote = remoteItems.find(r => 
+            r.clientName === local.clientName && 
+            r.orderDate === local.orderDate && 
+            r.mobileNumber === local.mobileNumber
+          );
+        } else if (collName === UPI_COLLECTION) {
+          existsRemote = remoteItems.find(r => r.value === local.value);
+        }
+      }
+
+      if (existsRemote) {
+        await updateId(local.id, existsRemote.id);
+      } else {
+        try {
+          const dataToUpload = { ...local };
+          delete dataToUpload.id;
+          delete dataToUpload.firebaseId;
+          delete dataToUpload.isSynced;
+          dataToUpload.syncedAt = new Date().toISOString();
+
+          const docRef = await addDoc(collection(db, collName), dataToUpload);
+          await updateId(local.id, docRef.id);
+          uploaded++;
+        } catch (e) { console.error(`Upload error ${collName}`, e); }
+      }
+    }
+
+    // DOWNLOAD: Remote -> Local
+    let downloaded = 0;
+    for (const remote of remoteItems) {
+      let existsLocal = null;
+      
+      // Multi-level matching: firebaseId -> UUID -> field combination
+      existsLocal = localItems.find(l => l.firebaseId === remote.id);
+      
+      if (!existsLocal && remote.uuid) {
+        existsLocal = localItems.find(l => l.uuid === remote.uuid);
+      }
+      
+      if (!existsLocal) {
+        // Fallback for old data
+        if (collName === BILLS_COLLECTION) {
+          existsLocal = localItems.find(l => 
+            l.clientName === remote.clientName && 
+            l.date === remote.date && 
+            Math.abs(l.totalAmount - remote.totalAmount) < 0.01
+          );
+        } else if (collName === PREORDERS_COLLECTION) {
+          existsLocal = localItems.find(l => 
+            l.clientName === remote.clientName && 
+            l.orderDate === remote.orderDate && 
+            l.mobileNumber === remote.mobileNumber
+          );
+        } else if (collName === UPI_COLLECTION) {
+          existsLocal = localItems.find(l => l.value === remote.value);
+        }
+      }
+
+      if (!existsLocal) {
+        try {
+          const dataToSave = { ...remote };
+          delete dataToSave.id;
+          await saveLocal(dataToSave);
+          downloaded++;
+        } catch (e) { console.error(`Download error ${collName}`, e); }
+      }
+    }
+    setCount(uploaded + downloaded);
+}
+
+export const deleteRemoteItem = async (collName, firebaseId) => {
+  if (!firebaseId) return { success: true };
+  try {
+    const coll = collName === 'bills' ? BILLS_COLLECTION : (collName === 'preorders' ? PREORDERS_COLLECTION : UPI_COLLECTION);
+    await deleteDoc(doc(db, coll, firebaseId));
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+};
