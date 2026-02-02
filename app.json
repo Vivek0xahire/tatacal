@@ -33,6 +33,7 @@
     "plugins": [
       "expo-sqlite",
       "@react-native-community/datetimepicker",
+      "@react-native-voice/voice",
       "./plugins/withAndroidGradleFix.js"
     ],
     "extra": {
