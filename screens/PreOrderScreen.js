@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { savePreOrder, getPreOrders, completePreOrder, deletePreOrder, updatePreOrder } from '../utils/database';
 import { deleteRemoteItem } from '../utils/sync';
-import { optimizeImage } from '../utils/imageOptimizer';
+
 import { COLORS } from '../constants/theme';
 
 // Sub-components
@@ -72,11 +72,7 @@ export default function PreOrderScreen({ navigation }) {
       });
 
       if (!result.canceled) {
-        const optimizedUri = await optimizeImage(result.assets[0].uri, {
-          maxWidth: 800,
-          quality: 0.5,
-        });
-        setImages(prev => [...prev, optimizedUri]);
+        setImages(prev => [...prev, result.assets[0].uri]);
       }
     } catch {
       Alert.alert('Error', 'Could not open camera');
@@ -95,10 +91,7 @@ export default function PreOrderScreen({ navigation }) {
 
       if (!result.canceled) {
         const imageUris = result.assets.map(a => a.uri);
-        const optimizedUris = await Promise.all(
-          imageUris.map(uri => optimizeImage(uri, { maxWidth: 800, quality: 0.5 }))
-        );
-        setImages(prev => [...prev, ...optimizedUris]);
+        setImages(prev => [...prev, ...imageUris]);
       }
     } catch {
       Alert.alert('Error', 'Could not open gallery');
