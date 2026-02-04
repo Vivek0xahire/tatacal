@@ -23,7 +23,7 @@ import { syncData } from '../utils/sync';
 import AppButton from '../components/AppButton';
 import AppInput from '../components/AppInput';
 import AppCard from '../components/AppCard';
-import VoiceInput from '../components/VoiceInput';
+
 import { COLORS, SPACING } from '../constants/theme';
 
 export default function CalculatorScreen({ navigation }) {
@@ -113,18 +113,7 @@ export default function CalculatorScreen({ navigation }) {
     setTimeout(() => priceRef.current?.focus(), 100);
   };
 
-  const handleVoiceParsedItems = (parsedItems) => {
-    // Add all parsed items to the bill
-    const newItems = parsedItems.map(item => ({
-      price: item.price,
-      quantity: item.quantity,
-      unit: item.unit || 'meter',
-      amount: item.price * item.quantity
-    }));
-    
-    setItems([...items, ...newItems]);
-    setTimeout(() => priceRef.current?.focus(), 100);
-  };
+
 
   const removeItem = (index) => {
     setItems(items.filter((_, i) => i !== index));
@@ -316,10 +305,7 @@ export default function CalculatorScreen({ navigation }) {
           )}
         </AppCard>
 
-        {/* Voice/Text Quick Add */}
-        <View style={{ paddingHorizontal: 16 }}>
-          <VoiceInput onItemsParsed={handleVoiceParsedItems} disabled={false} />
-        </View>
+
 
         {/* Quick Entry */}
         <AppCard>

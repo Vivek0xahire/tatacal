@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ImageView from 'react-native-image-viewing';
 import * as ImagePicker from 'expo-image-picker';
 import { getSubPhotos, addSubPhoto, deleteSubPhoto } from '../utils/galleryDatabase';
-import { optimizeImage, optimizeImages } from '../utils/imageOptimizer';
+
 import { COLORS } from '../constants/theme';
 import AppButton from '../components/AppButton';
 
@@ -50,15 +50,10 @@ export default function GalleryDetailScreen({ route, navigation }) {
       });
 
       if (!result.canceled) {
-        // Optimize all selected images
+        // Save images directly
         const imageUris = result.assets.map(asset => asset.uri);
-        const optimizedUris = await optimizeImages(imageUris, {
-          maxWidth: 1080,
-          quality: 0.6,
-        });
-
-        // Save optimized images
-        for (const uri of optimizedUris) {
+        
+        for (const uri of imageUris) {
           await addSubPhoto(item.id, uri);
         }
         loadSubPhotos();

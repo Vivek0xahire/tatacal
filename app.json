@@ -23,7 +23,6 @@
       "edgeToEdgeEnabled": true,
       "package": "com.vivek_ahire.mobileapp",
       "permissions": [
-        "android.permission.RECORD_AUDIO",
         "android.permission.INTERNET"
       ]
     },
@@ -32,9 +31,7 @@
     },
     "plugins": [
       "expo-sqlite",
-      "@react-native-community/datetimepicker",
-      "@react-native-voice/voice",
-      "./plugins/withAndroidGradleFix.js"
+      "@react-native-community/datetimepicker"
     ],
     "extra": {
       "eas": {

@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { getItemsByCategory, addGalleryItem, deleteGalleryItem, updateGalleryItem } from '../utils/galleryDatabase';
-import { optimizeImage } from '../utils/imageOptimizer';
+
 import { COLORS, SPACING, SIZES, SHADOWS } from '../constants/theme';
 import AppButton from '../components/AppButton';
 import AppInput from '../components/AppInput';
@@ -90,12 +90,7 @@ export default function GalleryItemsScreen({ route, navigation }) {
       });
 
       if (!result.canceled) {
-        // Optimize image before storing
-        const optimizedUri = await optimizeImage(result.assets[0].uri, {
-          maxWidth: 1080,
-          quality: 0.6,
-        });
-        setSelectedPhoto(optimizedUri);
+        setSelectedPhoto(result.assets[0].uri);
       }
     } catch (error) {
       Alert.alert('Error', 'Could not pick image');
