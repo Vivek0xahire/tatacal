@@ -619,3 +619,213 @@ export const updateUpiSyncStatus = async (localId, firebaseId) => {
     return { success: false, error: error.message };
   }
 };
+
+// ==========================================
+// Dashboard Analytics (Advanced AI Powered)
+// ==========================================
+export const getDashboardData = async (year, selectedMonths) => {
+  try {
+    // 1. Yearly Overview
+    const yearlyRes = await db.getFirstAsync(
+      `SELECT SUM(totalAmount) as total, COUNT(id) as count, SUM(totalQuantity) as qty FROM bills WHERE strftime('%Y', date) = ?`,
+      [year]
+    );
+    const yearlyStats = {
+      total: yearlyRes?.total || 0,
+      count: yearlyRes?.count || 0,
+      qty: yearlyRes?.qty || 0
+    };
+
+    // 2. Metrics for Selected Period (Current)
+    let queryWhere = `strftime('%Y', date) = ?`;
+    let queryArgs = [year];
+    let prevQueryWhere = `strftime('%Y', date) = ?`; // For comparison
+    let prevQueryArgs = [year];
+
+    if (selectedMonths && selectedMonths.length > 0) {
+       const placeholders = selectedMonths.map(() => '?').join(',');
+       queryWhere += ` AND strftime('%m', date) IN (${placeholders})`;
+       queryArgs.push(...selectedMonths);
+       
+       // Simple Previous Month logic (approximate for multi-select, robust for single)
+       // If "Feb" selected, we compare with "Jan".
+       // If multiple, we skip growth calc or compare to same period last year (advanced).
+       // Let's keep it simple: Compare to *Previous Month* of the *First* selected month.
+       const firstMonth = parseInt(selectedMonths[0]);
+       let prevMonth = firstMonth - 1;
+       let prevYear = parseInt(year);
+       if (prevMonth === 0) { prevMonth = 12; prevYear -= 1; }
+       
+       prevQueryWhere = `strftime('%Y', date) = ? AND strftime('%m', date) = ?`;
+       prevQueryArgs = [prevYear.toString(), prevMonth.toString().padStart(2, '0')];
+    } else {
+       // If whole year, compare to last year
+       prevQueryWhere = `strftime('%Y', date) = ?`;
+       prevQueryArgs = [(parseInt(year) - 1).toString()];
+    }
+
+    // A. Current Period Data
+    const periodRes = await db.getAllAsync(`SELECT * FROM bills WHERE ${queryWhere}`, queryArgs);
+    const bills = periodRes.map(b => ({ 
+      ...b, 
+      items: JSON.parse(b.items),
+      dateObj: new Date(b.date)
+    }));
+    
+    // B. Previous Period Data (For Growth Comparison)
+    const prevRes = await db.getFirstAsync(`SELECT SUM(totalAmount) as total FROM bills WHERE ${prevQueryWhere}`, prevQueryArgs);
+    const prevTotal = prevRes?.total || 0;
+
+    // C. Process Metrics
+    const totalSales = bills.reduce((sum, b) => sum + b.totalAmount, 0);
+    const totalQty = bills.reduce((sum, b) => sum + b.totalQuantity, 0);
+    const billCount = bills.length;
+    const aov = billCount > 0 ? totalSales / billCount : 0;
+    
+    // Growth %
+    let growthPct = 0;
+    if (prevTotal > 0) {
+       growthPct = ((totalSales - prevTotal) / prevTotal) * 100;
+    } else if (totalSales > 0) {
+       growthPct = 100; // 0 to something is 100% growth
+    }
+
+    // D. Peak Hour Analysis
+    const hourCounts = new Array(24).fill(0);
+    bills.forEach(b => {
+      const h = b.dateObj.getHours(); // 0-23
+      hourCounts[h]++;
+    });
+    // Find top 3 hours
+    const peakHours = hourCounts
+      .map((count, hour) => ({ hour, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3)
+      .filter(h => h.count > 0);
+
+    // E. Ticket Size Distribution (Small, Medium, Large, Whale)
+    const ticketDist = { small: 0, medium: 0, large: 0, whale: 0 };
+    // Define ranges: Small < 500, Med 500-2000, Large 2000-5000, Whale > 5000
+    bills.forEach(b => {
+       if (b.totalAmount < 500) ticketDist.small++;
+       else if (b.totalAmount < 2000) ticketDist.medium++;
+       else if (b.totalAmount < 5000) ticketDist.large++;
+       else ticketDist.whale++;
+    });
+
+    // F. Existing Trend & Price Data
+    const dailyMap = {};
+    bills.forEach(b => {
+      const d = b.date.split('T')[0];
+      dailyMap[d] = (dailyMap[d] || 0) + b.totalAmount;
+    });
+    const trendData = Object.entries(dailyMap)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, amount]) => ({ date, amount }));
+
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayCounts = new Array(7).fill(0);
+    const daySales = new Array(7).fill(0);
+    bills.forEach(b => {
+      const d = b.dateObj.getDay();
+      dayCounts[d]++;
+      daySales[d] += b.totalAmount;
+    });
+    const dayWiseData = days.map((day, i) => ({
+      day,
+      sales: daySales[i],
+      count: dayCounts[i],
+      avg: dayCounts[i] > 0 ? daySales[i] / dayCounts[i] : 0
+    }));
+
+    const priceMap = {};
+    bills.forEach(bill => {
+      bill.items.forEach(item => {
+        const p = item.price;
+        if (!priceMap[p]) priceMap[p] = { qty: 0, revenue: 0 };
+        priceMap[p].qty += item.quantity;
+        priceMap[p].revenue += item.amount;
+      });
+    });
+    const pricePerformance = Object.entries(priceMap)
+      .map(([price, data]) => ({
+         price: parseFloat(price),
+         qty: data.qty,
+         revenue: data.revenue
+      }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 10);
+
+    // G. Customer Loyalty (New vs Returning)
+    // Mobile numbers in current period
+    const periodMobiles = [...new Set(bills.map(b => b.mobileNumber).filter(m => m))];
+    let newCustomers = 0;
+    let returningCustomers = 0;
+
+    if (periodMobiles.length > 0) {
+       // Check if these mobiles existed before the selected period
+       // Find the start date of the selected period for comparison
+       // Simple approximation: If we selected months, take the first bill's date or start of year
+       let startDateStr = `${year}-01-01`; 
+       if (selectedMonths && selectedMonths.length > 0) {
+          const firstMonth = selectedMonths.sort()[0];
+          startDateStr = `${year}-${firstMonth}-01`;
+       }
+       
+       const placeholders = periodMobiles.map(() => '?').join(',');
+       const existingRes = await db.getAllAsync(
+         `SELECT DISTINCT mobileNumber FROM bills WHERE date < ? AND mobileNumber IN (${placeholders})`,
+         [startDateStr, ...periodMobiles]
+       );
+       
+       const existingSet = new Set(existingRes.map(e => e.mobileNumber));
+       
+       periodMobiles.forEach(m => {
+          if (existingSet.has(m)) returningCustomers++;
+          else newCustomers++;
+       });
+    }
+
+    // H. Sales Forecast (Only if current month is selected)
+    let forecast = null;
+    const today = new Date();
+    const currentMonthStr = (today.getMonth() + 1).toString().padStart(2, '0');
+    const isCurrentMonth = selectedMonths && selectedMonths.includes(currentMonthStr) && year === today.getFullYear().toString();
+    
+    if (isCurrentMonth) {
+       const dayOfMonth = today.getDate();
+       const daysInMonth = new Date(year, today.getMonth() + 1, 0).getDate();
+       if (dayOfMonth < daysInMonth) {
+          // Linear Projection
+          const avgDaily = totalSales / dayOfMonth;
+          forecast = Math.round(avgDaily * daysInMonth);
+       }
+    }
+
+    return { 
+      success: true, 
+      data: {
+        yearlyStats,
+        period: {
+          totalSales,
+          totalQty,
+          billCount,
+          aov,
+          prevTotal,
+          growthPct
+        },
+        peakHours,
+        ticketDist,
+        trendData,
+        dayWiseData,
+        pricePerformance,
+        loyalty: { new: newCustomers, returning: returningCustomers },
+        forecast
+      }
+    };
+
+  } catch (error) {
+    console.error('Advanced Dashboard Error:', error);
+    return { success: false, error: error.message };
+  }
+};

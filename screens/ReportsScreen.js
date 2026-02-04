@@ -12,10 +12,11 @@ import {
   PanResponder, 
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import DashboardReport from '../components/reports/DashboardReport';
 import { 
   getDailyReport, getMonthlyReport, getTopBuyers, deleteBill, 
   getDailySalesForMonth, getCustomersWithMobile, getTopSellingPrices, getTopSellingPricesForDate,
-  addUpiId, getUpiIds, deleteUpiId, setDefaultUpiId 
+  addUpiId, getUpiIds, deleteUpiId, setDefaultUpiId, getDashboardData 
 } from '../utils/database';
 import { syncData, deleteRemoteItem } from '../utils/sync';
 import { COLORS } from '../constants/theme';
@@ -29,14 +30,14 @@ import SettingsReport from '../components/reports/SettingsReport';
 
 export default function ReportsScreen({ navigation }) {
   const insets = useSafeAreaInsets();
-  const [activeTab, setActiveTab] = useState('daily');
-  const activeTabRef = useRef('daily');
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const activeTabRef = useRef('dashboard');
   
   React.useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
   
-  const tabOrder = ['daily', 'monthly', 'topbuyers', 'marketing', 'feedback', 'analytics', 'birthdays', 'settings'];
+  const tabOrder = ['dashboard', 'daily', 'monthly', 'topbuyers', 'marketing', 'feedback', 'analytics', 'birthdays', 'settings'];
   
   const panResponder = useRef(
     PanResponder.create({
@@ -60,15 +61,18 @@ export default function ReportsScreen({ navigation }) {
       },
     })
   ).current;
-
-  // State
   const [dailyDate, setDailyDate] = useState(new Date().toISOString().split('T')[0]);
   const [monthlyYear, setMonthlyYear] = useState(new Date().getFullYear().toString());
   const [monthlyMonth, setMonthlyMonth] = useState((new Date().getMonth() + 1).toString());
   const [topBuyersLimit, setTopBuyersLimit] = useState('10');
   const [expandedBillId, setExpandedBillId] = useState(null);
-  
-  // Data State
+
+  // Dashboard State
+  const [dashboardYear, setDashboardYear] = useState(new Date().getFullYear().toString());
+  const [selectedMonths, setSelectedMonths] = useState([]);
+  const [dashboardData, setDashboardData] = useState(null);
+
+  // ... (Other Data State) ...
   const [dailyData, setDailyData] = useState(null);
   const [monthlyData, setMonthlyData] = useState(null);
   const [topBuyersData, setTopBuyersData] = useState(null);
@@ -76,18 +80,15 @@ export default function ReportsScreen({ navigation }) {
   const [priceGroupsData, setPriceGroupsData] = useState(null);
   const [dailyPriceGroupsData, setDailyPriceGroupsData] = useState(null);
   const [marketingData, setMarketingData] = useState(null);
-  
-  // Feedback State
   const [feedbackData, setFeedbackData] = useState(null); 
   const [selectedReview, setSelectedReview] = useState(null);
   const [showReviewModal, setShowReviewModal] = useState(false); 
-  
-  // Settings State
   const [upiList, setUpiList] = useState([]);
   const [newUpiValue, setNewUpiValue] = useState('');
   const [newUpiLabel, setNewUpiLabel] = useState('');
   
   React.useEffect(() => {
+    if (activeTab === 'dashboard') loadDashboardData();
     if (activeTab === 'marketing') loadMarketingList();
     if (activeTab === 'settings') loadUpiList();
     if (activeTab === 'topbuyers') loadTopBuyers();
@@ -95,6 +96,15 @@ export default function ReportsScreen({ navigation }) {
       if (!feedbackData) loadFeedbackData();
     }
   }, [activeTab]);
+
+  const loadDashboardData = async () => {
+    const res = await getDashboardData(dashboardYear, selectedMonths);
+    if (res.success) setDashboardData(res.data);
+    else Alert.alert('Error', res.error);
+  };
+
+  // ... (rest of functions) ...
+
 
   const loadDailyReport = async () => {
     try {
@@ -514,6 +524,13 @@ export default function ReportsScreen({ navigation }) {
 
       <View style={{ flex: 1 }} {...panResponder.panHandlers}>
         <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+          {activeTab === 'dashboard' && (
+            <DashboardReport 
+              dashboardYear={dashboardYear} setDashboardYear={setDashboardYear}
+              selectedMonths={selectedMonths} setSelectedMonths={setSelectedMonths}
+              loadDashboardData={loadDashboardData} dashboardData={dashboardData}
+            />
+          )}
           {activeTab === 'daily' && (
             <DailyReport 
               dailyDate={dailyDate} setDailyDate={setDailyDate} 

@@ -454,10 +454,44 @@ export default function CalculatorScreen({ navigation }) {
             <Text style={styles.modalTitle}>Payment Request</Text>
             <Text style={styles.modalAmount}>₹{currentBill?.totalAmount.toFixed(2)}</Text>
             
-            <View style={styles.qrContainer}>
-              <QRCode value={`upi://pay?pa=${shopUpiId}&pn=Tata Matching&am=${currentBill?.totalAmount}&cu=INR`} size={200} />
+            <View style={{ height: 260 }}>
+              <ScrollView 
+                horizontal 
+                pagingEnabled 
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ alignItems: 'center' }}
+              >
+                {availableUpiIds.length > 0 ? (
+                  availableUpiIds.map((upi, index) => (
+                    <View key={index} style={{ width: 280, alignItems: 'center', marginRight: 0 }}>
+                      <View style={styles.qrContainer}>
+                        <QRCode value={`upi://pay?pa=${upi.value}&pn=Tata Matching&am=${currentBill?.totalAmount}&cu=INR`} size={200} />
+                      </View>
+                      <Text style={{ fontWeight: 'bold', color: COLORS.text, marginBottom: 4 }}>
+                        {upi.label || 'UPI ID'} {upi.isDefault ? '(Primary)' : ''}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{upi.value}</Text>
+                    </View>
+                  ))
+                ) : (
+                  <View style={{ width: 280, alignItems: 'center' }}>
+                     <View style={styles.qrContainer}>
+                        <QRCode value={`upi://pay?pa=${shopUpiId}&pn=Tata Matching&am=${currentBill?.totalAmount}&cu=INR`} size={200} />
+                     </View>
+                  </View>
+                )}
+              </ScrollView>
             </View>
-            <Text style={styles.scanText}>Scan with any UPI App</Text>
+            
+            {availableUpiIds.length > 1 && (
+               <View style={{ flexDirection: 'row', gap: 6, marginBottom: 16 }}>
+                 {availableUpiIds.map((_, i) => (
+                   <View key={i} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#cbd5e1' }} />
+                 ))}
+               </View> 
+            )}
+            
+            <Text style={styles.scanText}>Scan with any UPI App • Swipe for more</Text>
 
             {currentBill?.mobile?.length > 9 && (
               <AppButton 
