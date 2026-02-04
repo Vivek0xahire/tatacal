@@ -40,7 +40,11 @@ export default function DailyReport({
             <View style={styles.statCard}>
               <Text style={styles.statLabel}>Bills</Text>
               <Text style={styles.statValue}>{dailyData.summary.billCount}</Text>
-             </View>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statLabel}>Discount</Text>
+              <Text style={[styles.statValue, {color: '#ef4444'}]}>₹{(dailyData.summary.totalDiscount || 0).toFixed(0)}</Text>
+            </View>
           </View>
 
           {dailyPriceGroupsData && dailyPriceGroupsData.length > 0 && (
@@ -71,7 +75,12 @@ export default function DailyReport({
                 activeOpacity={0.7}
               >
                 <View style={styles.billHeader}>
-                  <Text style={styles.billClient}>{bill.clientName}</Text>
+                  <View style={{flex: 1}}>
+                    <Text style={styles.billClient}>{bill.clientName}</Text>
+                    {bill.discount > 0 && (
+                      <Text style={styles.discountBadge}>🏷️ -{bill.discount.toFixed(0)} discount</Text>
+                    )}
+                  </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Text style={styles.billAmount}>₹{bill.totalAmount.toFixed(2)}</Text>
                     <TouchableOpacity
@@ -119,10 +128,20 @@ export default function DailyReport({
 
 const styles = StyleSheet.create({
   label: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 12 },
-  statsGrid: { flexDirection: 'row', justifyContent: 'space-between', marginHorizontal: 16, marginBottom: 16 },
-  statCard: { flex: 1, backgroundColor: COLORS.surface, padding: 12, borderRadius: 12, alignItems: 'center', marginHorizontal: 4, borderWidth: 1, borderColor: COLORS.border },
-  statLabel: { fontSize: 12, color: COLORS.textSecondary, marginBottom: 4 },
-  statValue: { fontSize: 16, fontWeight: '800', color: COLORS.primary },
+  statsGrid: { flexDirection: 'row', justifyContent: 'space-between', marginHorizontal: 16, marginBottom: 16, gap: 8 },
+  statCard: { 
+    flex: 1, 
+    backgroundColor: COLORS.surface, 
+    padding: 16, 
+    borderRadius: 12, 
+    alignItems: 'center', 
+    justifyContent: 'center',
+    borderWidth: 1, 
+    borderColor: COLORS.border,
+    minHeight: 80
+  },
+  statLabel: { fontSize: 12, color: COLORS.textSecondary, marginBottom: 6, textAlign: 'center' },
+  statValue: { fontSize: 18, fontWeight: '800', color: COLORS.primary, textAlign: 'center' },
   
   priceGroupRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: COLORS.border },
   priceBadge: { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: COLORS.primaryLight, borderRadius: 8, marginRight: 12, minWidth: 70, alignItems: 'center' },
@@ -135,6 +154,7 @@ const styles = StyleSheet.create({
   billCard: { backgroundColor: COLORS.background, borderRadius: 8, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: COLORS.border },
   billHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 },
   billClient: { fontSize: 16, fontWeight: '700', color: COLORS.text },
+  discountBadge: { fontSize: 11, color: '#ef4444', marginTop: 2, fontWeight: '600' },
   billAmount: { fontSize: 16, fontWeight: '800', color: COLORS.primary },
   billDetails: { fontSize: 13, color: COLORS.textSecondary },
   billTime: { fontSize: 12, color: '#94a3b8', marginTop: 4, textAlign: 'right' },

@@ -13,6 +13,7 @@ import {
   PanResponder,
   RefreshControl,
   TouchableOpacity,
+  TextInput,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
@@ -43,6 +44,7 @@ export default function CalculatorScreen({ navigation }) {
   const [items, setItems] = useState([]);
   const [totalQty, setTotalQty] = useState(0);
   const [totalAmount, setTotalAmount] = useState(0);
+  const [finalAmount, setFinalAmount] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
   // Refs
@@ -161,16 +163,23 @@ export default function CalculatorScreen({ navigation }) {
       items,
       mobile: customerMobile.trim()
     });
+    setFinalAmount(totalAmount.toString());
     setShowPaymentModal(true);
   };
 
   const saveBillToDatabase = async () => {
     try {
+      const finalVal = parseFloat(finalAmount) || currentBill.totalAmount;
+      const discount = currentBill.totalAmount - finalVal;
+      
+      // USER REQUEST: Save the Negotiated Final Amount as the main "totalAmount"
+      // This ensures all dashboards/reports reflect actual revenue collected.
       const result = await saveBill({
         clientName: currentBill.clientName,
         items: currentBill.items,
         totalQuantity: totalQty,
-        totalAmount: currentBill.totalAmount,
+        totalAmount: finalVal, // <--- Using negotiated amount here
+        discount: discount,
         date: new Date().toISOString(),
         mobileNumber: currentBill.mobile
       });
@@ -452,31 +461,50 @@ export default function CalculatorScreen({ navigation }) {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Payment Request</Text>
-            <Text style={styles.modalAmount}>₹{currentBill?.totalAmount.toFixed(2)}</Text>
             
-            <View style={{ height: 260 }}>
+            {/* Negotiable Amount Input */}
+            <View style={{flexDirection: 'row', alignItems: 'center', marginBottom: 4}}>
+              <Text style={{fontSize: 32, fontWeight: '800', color: COLORS.primary}}>₹</Text>
+              <TextInput
+                 value={finalAmount}
+                 onChangeText={setFinalAmount}
+                 keyboardType="decimal-pad"
+                 style={styles.negotiableInput}
+              />
+            </View>
+            
+            {(parseFloat(finalAmount) || 0) < (currentBill?.totalAmount || 0) && (
+               <Text style={{color: COLORS.textSecondary, textDecorationLine: 'line-through', marginBottom: 16}}>
+                 Original: ₹{currentBill?.totalAmount ? currentBill.totalAmount.toFixed(2) : '0.00'}
+               </Text>
+            )}
+            
+            
+            <View style={{ width: '100%', alignItems: 'center' }}>
               <ScrollView 
                 horizontal 
                 pagingEnabled 
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ alignItems: 'center' }}
+                style={{ width: '100%' }}
+                contentContainerStyle={{ alignItems: 'center', justifyContent: 'center' }}
               >
                 {availableUpiIds.length > 0 ? (
                   availableUpiIds.map((upi, index) => (
-                    <View key={index} style={{ width: 280, alignItems: 'center', marginRight: 0 }}>
+                    <View key={index} style={{ width: 320, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }}>
                       <View style={styles.qrContainer}>
-                        <QRCode value={`upi://pay?pa=${upi.value}&pn=Tata Matching&am=${currentBill?.totalAmount}&cu=INR`} size={200} />
+                        {/* QR Code uses Negotiated Amount */}
+                        <QRCode value={`upi://pay?pa=${upi.value}&pn=Tata Matching&am=${finalAmount || (currentBill?.totalAmount || '0')}&cu=INR`} size={200} />
                       </View>
-                      <Text style={{ fontWeight: 'bold', color: COLORS.text, marginBottom: 4 }}>
+                      <Text style={{ fontWeight: 'bold', color: COLORS.text, marginBottom: 4, textAlign: 'center' }}>
                         {upi.label || 'UPI ID'} {upi.isDefault ? '(Primary)' : ''}
                       </Text>
-                      <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{upi.value}</Text>
+                      <Text style={{ fontSize: 12, color: COLORS.textSecondary, textAlign: 'center' }}>{upi.value}</Text>
                     </View>
                   ))
                 ) : (
-                  <View style={{ width: 280, alignItems: 'center' }}>
+                  <View style={{ width: 320, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }}>
                      <View style={styles.qrContainer}>
-                        <QRCode value={`upi://pay?pa=${shopUpiId}&pn=Tata Matching&am=${currentBill?.totalAmount}&cu=INR`} size={200} />
+                        <QRCode value={`upi://pay?pa=${shopUpiId}&pn=Tata Matching&am=${finalAmount || (currentBill?.totalAmount || '0')}&cu=INR`} size={200} />
                      </View>
                   </View>
                 )}
@@ -567,10 +595,27 @@ const styles = StyleSheet.create({
   footerActions: { flexDirection: 'row', gap: 12, padding: 16 },
   
   // Modal
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 },
-  modalContent: { backgroundColor: 'white', borderRadius: 20, padding: 24, alignItems: 'center' },
-  modalTitle: { fontSize: 20, fontWeight: '800', marginBottom: 8 },
-  modalAmount: { fontSize: 32, fontWeight: '800', color: COLORS.primary, marginBottom: 24 },
-  qrContainer: { padding: 16, backgroundColor: 'white', borderRadius: 12, overflow: 'hidden', marginBottom: 16 },
-  scanText: { color: COLORS.textSecondary, marginBottom: 24 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  modalContent: { backgroundColor: 'white', borderRadius: 20, padding: 24, alignItems: 'center', width: '100%', maxWidth: 400 },
+  modalTitle: { fontSize: 20, fontWeight: '800', marginBottom: 16, textAlign: 'center' },
+  modalAmount: { fontSize: 32, fontWeight: '800', color: COLORS.primary, marginBottom: 24, textAlign: 'center' },
+  qrContainer: { 
+    padding: 16, 
+    backgroundColor: 'white', 
+    borderRadius: 12, 
+    overflow: 'hidden', 
+    marginBottom: 16,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  scanText: { color: COLORS.textSecondary, marginBottom: 24, textAlign: 'center' },
+  negotiableInput: {
+     fontSize: 32, 
+     fontWeight: '800', 
+     color: COLORS.primary, 
+     minWidth: 120,
+     textAlign: 'center',
+     paddingVertical: 4,
+     paddingHorizontal: 8
+  }
 });

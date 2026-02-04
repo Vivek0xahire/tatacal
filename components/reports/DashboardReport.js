@@ -158,7 +158,17 @@ export default function DashboardReport({
              </LinearGradient>
            )}
 
-           {/* Card 3: Yearly Stats */}
+           {/* Card 3: Total Discounts (New) */}
+           <LinearGradient colors={['#ef4444', '#b91c1c']} style={styles.heroCard} start={[0,0]} end={[1,1]}>
+              <View>
+                 <Text style={styles.heroLabel}>Total Discounts</Text>
+                 <Text style={styles.heroValue}>₹{dashboardData.period.totalDiscount?.toFixed(0) || '0'}</Text>
+                 <Text style={styles.heroSub}>Negotiated</Text>
+              </View>
+              <View style={styles.iconCircle}><Text style={{fontSize:20}}>🏷️</Text></View>
+           </LinearGradient>
+
+           {/* Card 4: Yearly Stats */}
            <LinearGradient colors={['#8b5cf6', '#7c3aed']} style={styles.heroCard} start={[0,0]} end={[1,1]}>
               <View>
                  <Text style={styles.heroLabel}>Yearly Volume</Text>

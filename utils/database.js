@@ -196,7 +196,7 @@ export const setDefaultUpiId = async (id) => {
 // ==========================================
 export const saveBill = async (billData) => {
   try {
-    const { clientName, items, totalQuantity, totalAmount, date, mobileNumber } = billData;
+    const { clientName, items, totalQuantity, totalAmount, date, mobileNumber, discount = 0 } = billData;
     const itemsJson = JSON.stringify(items);
     
     // Using current date ISO string if not provided
@@ -207,12 +207,15 @@ export const saveBill = async (billData) => {
 
     try {
       await db.runAsync(
-        'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid]
+        'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount]
       );
     } catch (insertError) {
       // Self-healing: If column missing error, add it and retry
       if (insertError.message.includes('has no column named')) {
+        if (insertError.message.includes('discount')) {
+          await db.execAsync('ALTER TABLE bills ADD COLUMN discount REAL DEFAULT 0;');
+        }
         if (insertError.message.includes('mobileNumber')) {
           await db.execAsync('ALTER TABLE bills ADD COLUMN mobileNumber TEXT;');
         }
@@ -220,8 +223,8 @@ export const saveBill = async (billData) => {
           await db.execAsync('ALTER TABLE bills ADD COLUMN uuid TEXT;');
         }
         await db.runAsync(
-          'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid]
+          'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount]
         );
       } else {
         throw insertError;
@@ -256,6 +259,7 @@ export const getDailyReport = async (dateStr) => {
     const summary = {
       totalSales: bills.reduce((sum, b) => sum + b.totalAmount, 0),
       totalQuantity: bills.reduce((sum, b) => sum + b.totalQuantity, 0),
+      totalDiscount: bills.reduce((sum, b) => sum + (b.discount || 0), 0),
       billCount: bills.length
     };
 
@@ -627,13 +631,14 @@ export const getDashboardData = async (year, selectedMonths) => {
   try {
     // 1. Yearly Overview
     const yearlyRes = await db.getFirstAsync(
-      `SELECT SUM(totalAmount) as total, COUNT(id) as count, SUM(totalQuantity) as qty FROM bills WHERE strftime('%Y', date) = ?`,
+      `SELECT SUM(totalAmount) as total, COUNT(id) as count, SUM(totalQuantity) as qty, SUM(discount) as discount FROM bills WHERE strftime('%Y', date) = ?`,
       [year]
     );
     const yearlyStats = {
       total: yearlyRes?.total || 0,
       count: yearlyRes?.count || 0,
-      qty: yearlyRes?.qty || 0
+      qty: yearlyRes?.qty || 0,
+      discount: yearlyRes?.discount || 0
     };
 
     // 2. Metrics for Selected Period (Current)
@@ -679,6 +684,7 @@ export const getDashboardData = async (year, selectedMonths) => {
     // C. Process Metrics
     const totalSales = bills.reduce((sum, b) => sum + b.totalAmount, 0);
     const totalQty = bills.reduce((sum, b) => sum + b.totalQuantity, 0);
+    const totalDiscount = bills.reduce((sum, b) => sum + (b.discount || 0), 0); // New
     const billCount = bills.length;
     const aov = billCount > 0 ? totalSales / billCount : 0;
     
@@ -809,6 +815,7 @@ export const getDashboardData = async (year, selectedMonths) => {
         period: {
           totalSales,
           totalQty,
+          totalDiscount,
           billCount,
           aov,
           prevTotal,
