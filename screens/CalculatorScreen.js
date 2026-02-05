@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -14,10 +14,13 @@ import {
   RefreshControl,
   TouchableOpacity,
   TextInput,
+  FlatList,
+  ActivityIndicator
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
 import * as Speech from 'expo-speech';
+import * as Contacts from 'expo-contacts';
 import { saveBill, initDatabase, getUpiIds } from '../utils/database';
 import { syncData } from '../utils/sync';
 
@@ -47,6 +50,13 @@ export default function CalculatorScreen({ navigation }) {
   const [totalAmount, setTotalAmount] = useState(0);
   const [finalAmount, setFinalAmount] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+
+  // Contact Picker State
+  const [showContactModal, setShowContactModal] = useState(false);
+  const [contacts, setContacts] = useState([]);
+  const [filteredContacts, setFilteredContacts] = useState([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [contactSearch, setContactSearch] = useState('');
 
   // Refs
   const priceRef = useRef(null);
@@ -155,9 +165,9 @@ export default function CalculatorScreen({ navigation }) {
        
        let text = '';
        if (isNameProvided) {
-         text = `Dhanyavad ${name} tamara ${amountSpeak} rupees nu bill thayu`;
+         text = `ધન્યવાદ, ${name}. ₹${amountSpeak} નું બિલ થયું છે.`;
        } else {
-         text = `Dhanyavad tamara ${amountSpeak} rupees thaya`;
+         text = `ધન્યવાદ, ₹${amountSpeak} નું બિલ થયું છે.`;
        }
 
        // Stop any previous speech
@@ -271,6 +281,74 @@ export default function CalculatorScreen({ navigation }) {
     }, 500); 
   }, []);
 
+  // Filter Contacts Effect
+  useEffect(() => {
+    if (contactSearch.trim() === '') {
+      setFilteredContacts(contacts);
+    } else {
+      const lower = contactSearch.toLowerCase();
+      setFilteredContacts(
+        contacts.filter(c => c.name?.toLowerCase().includes(lower))
+      );
+    }
+  }, [contactSearch, contacts]);
+
+  // Contact Picker Logic
+  const openContactPicker = async () => {
+    setLoadingContacts(true);
+    setShowContactModal(true);
+    try {
+      const { status } = await Contacts.requestPermissionsAsync();
+      if (status === 'granted') {
+        const { data } = await Contacts.getContactsAsync({
+          fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers],
+          sort: Contacts.SortTypes.FirstName,
+        });
+        
+        if (data.length > 0) {
+          const validContacts = data.filter(c => c.name);
+          setContacts(validContacts);
+          setFilteredContacts(validContacts);
+        } else {
+          Alert.alert('No Contacts', 'No contacts found on this device');
+          setShowContactModal(false);
+        }
+      } else {
+        Alert.alert('Permission Denied', 'Permission to access contacts was denied');
+        setShowContactModal(false);
+      }
+    } catch (e) {
+      console.error(e);
+      Alert.alert('Error', 'Failed to load contacts');
+      setShowContactModal(false);
+    } finally {
+      setLoadingContacts(false);
+    }
+  };
+
+  const handleContactSelect = (contact) => {
+    setClientName(contact.name);
+    
+    if (contact.phoneNumbers && contact.phoneNumbers.length > 0) {
+      let num = contact.phoneNumbers[0].number;
+      // Remove all non-numeric characters (keep + if you want, but typically 10 digits implies local)
+      const cleaned = num.replace(/\D/g, '');
+      const finalNum = cleaned.length > 10 ? cleaned.slice(-10) : cleaned;
+      
+      setCustomerMobile(finalNum);
+      setShowMobileInput(true);
+    } else {
+      setCustomerMobile('');
+      setShowMobileInput(true);
+    }
+    
+    setShowContactModal(false);
+    setContactSearch('');
+    setTimeout(() => {
+       priceRef.current?.focus();
+    }, 500);
+  };
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -320,14 +398,19 @@ export default function CalculatorScreen({ navigation }) {
         <AppCard>
           <View style={styles.cardHeaderRow}>
             <Text style={styles.label}>Client Details</Text>
-            <TouchableOpacity onPress={() => {
-                setShowMobileInput(!showMobileInput);
-                if (!showMobileInput) setTimeout(() => mobileRef.current?.focus(), 100);
-            }}>
-               <Text style={[styles.linkText, showMobileInput && { color: COLORS.success }]}>
-                 {showMobileInput ? 'Cancel Share' : '💬 Share on WhatsApp'}
-               </Text>
-            </TouchableOpacity>
+            <View style={{flexDirection:'row', gap:10}}>
+                <TouchableOpacity onPress={openContactPicker}>
+                    <Text style={[styles.linkText, { marginRight: 8 }]}>📖 Contacts</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => {
+                    setShowMobileInput(!showMobileInput);
+                    if (!showMobileInput) setTimeout(() => mobileRef.current?.focus(), 100);
+                }}>
+                   <Text style={[styles.linkText, showMobileInput && { color: COLORS.success }]}>
+                     {showMobileInput ? 'Hide Mobile' : 'Add Mobile'}
+                   </Text>
+                </TouchableOpacity>
+            </View>
           </View>
           
           <AppInput
@@ -578,6 +661,61 @@ export default function CalculatorScreen({ navigation }) {
           </View>
         </View>
       </Modal>
+
+
+      {/* Contact Picker Modal */}
+      <Modal visible={showContactModal} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowContactModal(false)}>
+         <View style={styles.contactModalContainer}>
+             <View style={styles.contactModalHeader}>
+                 <Text style={styles.contactModalTitle}>Select Client</Text>
+                 <TouchableOpacity onPress={() => setShowContactModal(false)} style={styles.closeBtn}>
+                     <Text style={{color: COLORS.primary, fontWeight: '600'}}>Cancel</Text>
+                 </TouchableOpacity>
+             </View>
+             
+             <View style={styles.searchContainer}>
+                 <TextInput 
+                     style={styles.searchInput}
+                     placeholder="Search contacts..."
+                     value={contactSearch}
+                     onChangeText={setContactSearch}
+                     autoFocus
+                 />
+             </View>
+
+             {loadingContacts ? (
+                 <ActivityIndicator size="large" color={COLORS.primary} style={{marginTop: 50}} />
+             ) : (
+                 <FlatList
+                    data={filteredContacts}
+                    keyExtractor={(item) => item.id || Math.random().toString()}
+                    keyboardShouldPersistTaps="handled"
+                    removeClippedSubviews={true}
+                    maxToRenderPerBatch={10}
+                    updateCellsBatchingPeriod={50}
+                    initialNumToRender={15}
+                    windowSize={5}
+                    renderItem={({ item }) => (
+                         <TouchableOpacity 
+                            style={styles.contactRow} 
+                            onPress={() => handleContactSelect(item)}
+                         >
+                             <View style={styles.avatar}>
+                                 <Text style={styles.avatarText}>{item.name?.[0] || '?'}</Text>
+                             </View>
+                             <View>
+                                 <Text style={styles.contactName}>{item.name}</Text>
+                                 {item.phoneNumbers && item.phoneNumbers.length > 0 && (
+                                     <Text style={styles.contactPhone}>{item.phoneNumbers[0].number}</Text>
+                                 )}
+                             </View>
+                         </TouchableOpacity>
+                    )}
+                 />
+             )}
+         </View>
+      </Modal>
+
     </KeyboardAvoidingView>
   );
 }
@@ -658,5 +796,18 @@ const styles = StyleSheet.create({
      textAlign: 'center',
      paddingVertical: 4,
      paddingHorizontal: 8
-  }
+  },
+  
+  // Contact Modal
+  contactModalContainer: { flex: 1, backgroundColor: '#fff', paddingTop: 20 },
+  contactModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
+  contactModalTitle: { fontSize: 18, fontWeight: '700' },
+  closeBtn: { padding: 8 },
+  searchContainer: { padding: 16, backgroundColor: '#f8fafc' },
+  searchInput: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 12, fontSize: 16 },
+  contactRow: { flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#e0f2fe', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  avatarText: { color: '#0284c7', fontWeight: 'bold', fontSize: 18 },
+  contactName: { fontSize: 16, fontWeight: '600', color: '#334155' },
+  contactPhone: { fontSize: 14, color: '#64748b' }
 });

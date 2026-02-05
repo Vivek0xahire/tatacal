@@ -24,7 +24,9 @@
       "package": "com.vivek_ahire.mobileapp",
       "permissions": [
         "android.permission.INTERNET"
-      ]
+      ],
+      "enableProguardInReleaseBuilds": true,
+      "enableShrinkResourcesInReleaseBuilds": true
     },
     "web": {
       "favicon": "./assets/favicon.png"
