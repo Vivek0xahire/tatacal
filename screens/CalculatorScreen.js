@@ -149,13 +149,8 @@ export default function CalculatorScreen({ navigation }) {
   const speakBillAmount = async (name, amountVal) => {
     try {
        // Logic: 
-       // If Name: "Dhanyavad [Name] tamara [Amount] rupees nu bill tayu"
-       // Else: "Dhanyavad tamara [Amount] rupees thaya"
-       
        const isNameProvided = name && name.trim().length > 0;
        
-       // Round to 2 decimal places if needed, or just integer if .00
-       // Usually speaking "120.50" is fine.
        const amountSpeak = parseFloat(amountVal).toFixed(0) == amountVal ? amountVal : parseFloat(amountVal).toFixed(2);
        
        let text = '';
@@ -170,8 +165,6 @@ export default function CalculatorScreen({ navigation }) {
 
        // Check for Gujarati voice
        const voices = await Speech.getAvailableVoicesAsync();
-       // Filter for Gujarati. If strictly female is needed, it's hard to guarantee without specific ID, 
-       // but strictly 'gu-IN' usually defaults correctly on Android/iOS for local languages.
        const guVoice = voices.find(v => v.language === 'gu-IN' || v.language.includes('gu'));
 
        const options = {
@@ -222,13 +215,11 @@ export default function CalculatorScreen({ navigation }) {
       const finalVal = parseFloat(finalAmount) || currentBill.totalAmount;
       const discount = currentBill.totalAmount - finalVal;
       
-      // USER REQUEST: Save the Negotiated Final Amount as the main "totalAmount"
-      // This ensures all dashboards/reports reflect actual revenue collected.
       const result = await saveBill({
         clientName: currentBill.clientName,
         items: currentBill.items,
         totalQuantity: totalQty,
-        totalAmount: finalVal, // <--- Using negotiated amount here
+        totalAmount: finalVal, 
         discount: discount,
         date: new Date().toISOString(),
         mobileNumber: currentBill.mobile
