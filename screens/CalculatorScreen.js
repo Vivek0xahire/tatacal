@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
+import * as Speech from 'expo-speech';
 import { saveBill, initDatabase, getUpiIds } from '../utils/database';
 import { syncData } from '../utils/sync';
 
@@ -145,6 +146,52 @@ export default function CalculatorScreen({ navigation }) {
     ]);
   };
 
+  const speakBillAmount = async (name, amountVal) => {
+    try {
+       // Logic: 
+       // If Name: "Dhanyavad [Name] tamara [Amount] rupees nu bill tayu"
+       // Else: "Dhanyavad tamara [Amount] rupees thaya"
+       
+       const isNameProvided = name && name.trim().length > 0;
+       
+       // Round to 2 decimal places if needed, or just integer if .00
+       // Usually speaking "120.50" is fine.
+       const amountSpeak = parseFloat(amountVal).toFixed(0) == amountVal ? amountVal : parseFloat(amountVal).toFixed(2);
+       
+       let text = '';
+       if (isNameProvided) {
+         text = `Dhanyavad ${name} tamara ${amountSpeak} rupees nu bill thayu`;
+       } else {
+         text = `Dhanyavad tamara ${amountSpeak} rupees thaya`;
+       }
+
+       // Stop any previous speech
+       await Speech.stop();
+
+       // Check for Gujarati voice
+       const voices = await Speech.getAvailableVoicesAsync();
+       // Filter for Gujarati. If strictly female is needed, it's hard to guarantee without specific ID, 
+       // but strictly 'gu-IN' usually defaults correctly on Android/iOS for local languages.
+       const guVoice = voices.find(v => v.language === 'gu-IN' || v.language.includes('gu'));
+
+       const options = {
+         language: 'gu-IN',
+         pitch: 1.0,
+         rate: 0.9,
+         onDone: () => console.log('Speech finished'),
+         onError: (e) => console.log('Speech error', e)
+       };
+
+       if (guVoice) {
+         options.voice = guVoice.identifier;
+       }
+
+       Speech.speak(text, options);
+    } catch (e) {
+      console.error('TTS Error:', e);
+    }
+  };
+
   const submitBill = () => {
     if (items.length === 0) {
       Alert.alert('Error', 'Please add at least one item');
@@ -165,6 +212,9 @@ export default function CalculatorScreen({ navigation }) {
     });
     setFinalAmount(totalAmount.toString());
     setShowPaymentModal(true);
+    
+    // Speak the bill details
+    speakBillAmount(clientName, totalAmount);
   };
 
   const saveBillToDatabase = async () => {
