@@ -1,5 +1,6 @@
 import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { Pressable, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { COLORS, SHADOWS } from '../constants/theme';
 
 export default function AppButton({ 
@@ -39,21 +40,28 @@ export default function AppButton({
     return 'transparent';
   };
 
+  const handlePress = () => {
+    if (disabled || loading) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (onPress) onPress();
+  };
+
   return (
-    <TouchableOpacity 
-      style={[
+    <Pressable 
+      style={({ pressed }) => [
         styles.btn, 
         { 
           backgroundColor: getBackgroundColor(), 
           borderColor: getBorderColor(),
           borderWidth: variant === 'outline' ? 1.5 : 0,
+          opacity: pressed ? 0.8 : 1,
         },
         variant === 'primary' && !disabled && SHADOWS.medium,
         style
       ]}
-      onPress={onPress}
+      onPress={handlePress}
       disabled={disabled || loading}
-      activeOpacity={0.7}
+      android_ripple={{ color: 'rgba(255, 255, 255, 0.3)', borderless: false }}
     >
       {loading ? (
         <ActivityIndicator color={getTextColor()} />
@@ -69,7 +77,7 @@ export default function AppButton({
           </Text>
         </>
       )}
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
@@ -81,6 +89,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
+    overflow: 'hidden', // Ensures ripple doesn't bleed out
   },
   text: {
     fontWeight: '700',

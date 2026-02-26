@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { savePreOrder, getPreOrders, completePreOrder, deletePreOrder, updatePreOrder } from '../utils/database';
+import { savePreOrder, getPreOrders, completePreOrder, deletePreOrder, updatePreOrder, clearAllLocalPreorders } from '../utils/database';
 import { deleteRemoteItem } from '../utils/sync';
 
 import { COLORS } from '../constants/theme';
@@ -55,7 +55,7 @@ export default function PreOrderScreen({ navigation }) {
   const loadOrders = async () => {
     const data = await getPreOrders();
     if (data.success && data.orders) {
-      setOrders(data.orders.reverse());
+      setOrders(data.orders);
     } else {
       setOrders([]);
     }
@@ -195,6 +195,19 @@ export default function PreOrderScreen({ navigation }) {
     else Alert.alert('Error', 'No mobile number');
   }, []);
 
+  const handleClearAll = () => {
+    Alert.alert('⚠️ Clear ALL Orders', 'Sab local preorders delete ho jayenge. Firebase se pehle hi clear ho chuke hain.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete All', style: 'destructive', onPress: async () => {
+        const res = await clearAllLocalPreorders();
+        if (res.success) {
+          setOrders([]);
+          Alert.alert('✅ Done', 'Sab preorders clear ho gaye!');
+        }
+      }}
+    ]);
+  };
+
   const handleWhatsApp = useCallback((item) => {
     if (!item.mobileNumber) {
         Alert.alert('Error', 'No mobile number');
@@ -226,6 +239,9 @@ export default function PreOrderScreen({ navigation }) {
            <Text style={styles.backText}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.title}>Booking & Pre-Order</Text>
+        <TouchableOpacity onPress={handleClearAll} style={{ marginLeft: 'auto', padding: 8 }}>
+           <Text style={{ color: '#ef4444', fontSize: 12, fontWeight: '700' }}>🗑️ Clear All</Text>
+        </TouchableOpacity>
       </View>
 
       <ScrollView style={styles.content} ref={scrollRef} contentContainerStyle={{ paddingBottom: 100 }}>

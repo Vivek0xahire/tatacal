@@ -1,56 +1,114 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import AppCard from '../AppCard';
 import AppButton from '../AppButton';
 import AppInput from '../AppInput';
-import AppCard from '../AppCard';
+import { FlashList } from '@shopify/flash-list';
 import { COLORS } from '../../constants/theme';
 
-export default function TopBuyersReport({ 
-  topBuyersLimit, setTopBuyersLimit, loadTopBuyers, topBuyersData 
+const MEDALS = ['🥇', '🥈', '🥉'];
+
+export default function TopBuyersReport({
+  topBuyersLimit, setTopBuyersLimit,
+  loadTopBuyers, topBuyersData,
 }) {
+  const maxPurchase = topBuyersData && topBuyersData.length > 0 ? topBuyersData[0].totalPurchases : 1;
+
   return (
     <View>
+      {/* Controls */}
       <AppCard>
-        <Text style={styles.label}>Top Buyers Limit</Text>
+        <Text style={styles.label}>Top Buyers</Text>
         <AppInput
           value={topBuyersLimit}
           onChangeText={setTopBuyersLimit}
-          keyboardType="number-pad"
-          placeholder="10"
+          placeholder="Limit (e.g. 10)"
+          keyboardType="numeric"
         />
         <AppButton title="Load Top Buyers" onPress={loadTopBuyers} />
       </AppCard>
 
-      {topBuyersData && (
-        <View style={{ paddingHorizontal: 16 }}>
-          <Text style={[styles.label, { marginVertical: 12 }]}>Ranking</Text>
-          {topBuyersData.map((buyer, index) => (
-            <AppCard key={index} style={{ marginBottom: 12 }}>
-               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={styles.rankBadge}>
-                      <Text style={styles.rankText}>#{index + 1}</Text>
-                    </View>
-                    <View>
-                      <Text style={styles.buyerName}>{buyer._id || 'Unknown'}</Text>
-                      <Text style={styles.buyerStats}>{buyer.billCount} bills • {buyer.totalQuantity.toFixed(1)} units</Text>
+      {/* Results */}
+      {topBuyersData && topBuyersData.length > 0 ? (
+        <AppCard style={{ flex: 1, minHeight: 300 }}>
+          <Text style={styles.label}>Ranking ({topBuyersData.length} customers)</Text>
+          <View style={{ flex: 1, minHeight: 250, width: '100%' }}>
+            <FlashList
+              data={topBuyersData}
+              estimatedItemSize={80}
+              keyExtractor={(item, index) => index.toString()}
+              renderItem={({ item: buyer, index }) => {
+                const widthPct = (buyer.totalPurchases / maxPurchase) * 100;
+                return (
+                  <View style={styles.buyerRow}>
+                    {/* Rank */}
+                    <Text style={styles.rank}>
+                      {index < 3 ? MEDALS[index] : `#${index + 1}`}
+                    </Text>
+
+                    {/* Info */}
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.buyerHeader}>
+                        <Text style={styles.buyerName} numberOfLines={1}>
+                          {buyer._id || 'Unknown'}
+                        </Text>
+                        <Text style={styles.buyerAmount}>
+                          ₹{buyer.totalPurchases.toFixed(0)}
+                        </Text>
+                      </View>
+
+                      {/* Progress bar */}
+                      <View style={styles.barBg}>
+                        <View style={[styles.barFill, { width: `${widthPct}%` }]} />
+                      </View>
+
+                      <View style={styles.buyerMeta}>
+                        <Text style={styles.metaText}>{buyer.billCount} bills</Text>
+                        <Text style={styles.metaDot}>·</Text>
+                        <Text style={styles.metaText}>{buyer.totalQuantity.toFixed(1)} meters</Text>
+                      </View>
                     </View>
                   </View>
-                  <Text style={styles.buyerAmount}>₹{buyer.totalPurchases.toFixed(0)}</Text>
-               </View>
-            </AppCard>
-          ))}
+                );
+              }}
+            />
+          </View>
+        </AppCard>
+      ) : topBuyersData && topBuyersData.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyIcon}>🏆</Text>
+          <Text style={styles.emptyText}>Koi data nahi mila</Text>
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
-  rankBadge: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.primaryLight, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  rankText: { fontWeight: 'bold', color: COLORS.primary, fontSize: 12 },
-  buyerName: { fontSize: 16, fontWeight: '700', color: COLORS.text },
-  buyerStats: { fontSize: 13, color: COLORS.textSecondary },
-  buyerAmount: { fontSize: 16, fontWeight: '800', color: COLORS.success },
+  label: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 12 },
+
+  buyerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 16,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  rank: { fontSize: 20, width: 40, textAlign: 'center', marginTop: 2 },
+
+  buyerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  buyerName: { fontSize: 15, fontWeight: '700', color: COLORS.text, flex: 1, marginRight: 8 },
+  buyerAmount: { fontSize: 15, fontWeight: '800', color: COLORS.primary },
+
+  barBg: { height: 6, backgroundColor: COLORS.border, borderRadius: 3, overflow: 'hidden', marginBottom: 6 },
+  barFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 3 },
+
+  buyerMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  metaText: { fontSize: 12, color: COLORS.textSecondary },
+  metaDot: { fontSize: 12, color: COLORS.textSecondary },
+
+  emptyBox: { alignItems: 'center', paddingVertical: 48 },
+  emptyIcon: { fontSize: 48, marginBottom: 12 },
+  emptyText: { fontSize: 16, color: COLORS.textSecondary },
 });

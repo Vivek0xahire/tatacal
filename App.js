@@ -6,19 +6,18 @@ import { StatusBar } from 'react-native';
 import CalculatorScreen from './screens/CalculatorScreen';
 import ReportsScreen from './screens/ReportsScreen';
 import PreOrderScreen from './screens/PreOrderScreen';
-import GalleryScreen from './screens/GalleryScreen';
-import GalleryItemsScreen from './screens/GalleryItemsScreen';
-import GalleryDetailScreen from './screens/GalleryDetailScreen';
 
 import { initDatabase } from './utils/database';
-import { initGalleryTables } from './utils/galleryDatabase';
+import { registerBackgroundNotifications } from './utils/notifications';
 
 const Stack = createStackNavigator();
 
 export default function App() {
   React.useEffect(() => {
-    initDatabase();
-    initGalleryTables();
+    initDatabase().then(() => {
+      // Setup daily background notifications (e.g., 8:30 PM limit)
+      registerBackgroundNotifications();
+    });
   }, []);
 
   return (
@@ -33,9 +32,6 @@ export default function App() {
           <Stack.Screen name="Calculator" component={CalculatorScreen} />
           <Stack.Screen name="Reports" component={ReportsScreen} />
           <Stack.Screen name="PreOrder" component={PreOrderScreen} />
-          <Stack.Screen name="Gallery" component={GalleryScreen} />
-          <Stack.Screen name="GalleryItems" component={GalleryItemsScreen} />
-          <Stack.Screen name="GalleryDetail" component={GalleryDetailScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </>

@@ -2,18 +2,19 @@
   "expo": {
     "name": "Tatacal-advance",
     "slug": "mobile-app",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/adaptive-icon.png",
     "userInterfaceStyle": "light",
     "jsEngine": "hermes",
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/adaptive-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.vivek_ahire.mobileapp"
     },
     "android": {
       "adaptiveIcon": {
@@ -29,17 +30,31 @@
       "enableShrinkResourcesInReleaseBuilds": true
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/adaptive-icon.png"
     },
     "plugins": [
       "expo-sqlite",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "-keep class com.facebook.hermes.** { *; }\n-dontwarn com.google.firebase.**\n-keep class com.google.firebase.** { *; }\n-dontwarn io.grpc.**\n-dontwarn com.google.protobuf.**\n-optimizations !code/simplification/arithmetic,!field/*,!class/merging/*",
+            "packagingOptions": {
+              "abiFilters": ["arm64-v8a", "armeabi-v7a"]
+            },
+            "useLegacyPackaging": false
+          }
+        }
+      ]
     ],
     "extra": {
       "eas": {
-        "projectId": "ce29ae76-d9f9-4299-8294-cd30aea577ea"
+        "projectId": "54489b77-f968-4364-ab66-9369314747b3"
       }
     },
-    "owner": "vivek_ahire"
+    "owner": "ahire_vivek"
   }
 }

@@ -154,8 +154,15 @@ async function syncCollection(collName, fetchLocal, extractItems, saveLocal, upd
       if (!existsLocal) {
         try {
           const dataToSave = { ...remote };
+          const remoteFirebaseId = dataToSave.id; // Save firebase doc ID
           delete dataToSave.id;
-          await saveLocal(dataToSave);
+          // Pass firebaseId so it gets stored directly — prevents duplicates on next sync!
+          dataToSave.firebaseId = remoteFirebaseId;
+          const saveResult = await saveLocal(dataToSave);
+          // If saveLocal didn't store firebaseId, update it separately
+          if (saveResult && saveResult.success && saveResult.id) {
+            await updateId(saveResult.id, remoteFirebaseId);
+          }
           downloaded++;
         } catch (e) { console.error(`Download error ${collName}`, e); }
       }

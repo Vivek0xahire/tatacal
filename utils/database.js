@@ -60,6 +60,16 @@ export const initDatabase = async () => {
       }
     }
 
+    // 4. Add discount column if missing (was not in original schema)
+    if (!columns.includes('discount')) {
+      try {
+        await db.execAsync('ALTER TABLE bills ADD COLUMN discount REAL DEFAULT 0;');
+        console.log('Column discount added to bills');
+      } catch (e) {
+        console.log('discount column error:', e);
+      }
+    }
+
     // 3. Create UPI IDs table if missing
     await db.execAsync(`
       CREATE TABLE IF NOT EXISTS upi_ids (
@@ -124,9 +134,47 @@ export const initDatabase = async () => {
       console.log('Upgrade preorders error:', e);
     }
 
+    // 5. Create App Settings table (Key-Value Store)
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY NOT NULL,
+        value TEXT
+      );
+    `);
+
     console.log('Database Initialized');
   } catch (error) {
     console.error('Database Init Error:', error);
+  }
+};
+
+// ==========================================
+// App Settings (Key-Value Store)
+// ==========================================
+export const saveAppSetting = async (key, value) => {
+  try {
+    await db.runAsync(
+      `INSERT INTO app_settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [key, value]
+    );
+    return { success: true };
+  } catch (error) {
+    console.error('Save Setting Error:', error);
+    return { success: false, error: error.message };
+  }
+};
+
+export const getAppSetting = async (key, defaultValue = null) => {
+  try {
+    const result = await db.getFirstAsync(
+      'SELECT value FROM app_settings WHERE key = ?',
+      [key]
+    );
+    return result ? result.value : defaultValue;
+  } catch (error) {
+    console.error('Get Setting Error:', error);
+    return defaultValue;
   }
 };
 
@@ -170,10 +218,11 @@ export const getUpiIds = async () => {
 
 export const deleteUpiId = async (id) => {
   try {
+    const numericId = Number(id);
     // Get the UPI ID first to check for firebaseId
-    const upiId = await db.getFirstAsync('SELECT * FROM upi_ids WHERE id = ?', [id]);
+    const upiId = await db.getFirstAsync('SELECT * FROM upi_ids WHERE id = ?', [numericId]);
     
-    await db.runAsync('DELETE FROM upi_ids WHERE id = ?', [id]);
+    await db.runAsync('DELETE FROM upi_ids WHERE id = ?', [numericId]);
     
     return { success: true, firebaseId: upiId?.firebaseId };
   } catch (error) {
@@ -183,8 +232,9 @@ export const deleteUpiId = async (id) => {
 
 export const setDefaultUpiId = async (id) => {
   try {
+    const numericId = Number(id);
     await db.runAsync('UPDATE upi_ids SET isDefault = 0'); // Reset all
-    await db.runAsync('UPDATE upi_ids SET isDefault = 1 WHERE id = ?', [id]); // Set new
+    await db.runAsync('UPDATE upi_ids SET isDefault = 1 WHERE id = ?', [numericId]); // Set new
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
@@ -526,8 +576,11 @@ export const updateBillSyncStatus = async (localId, firebaseId) => {
 export const savePreOrder = async (data) => {
   try {
     const { clientName, mobileNumber, photoUri, notes, tokenNumber, dueDate, notificationId, totalAmount } = data;
-    const orderDate = new Date().toISOString();
+    // Preserve original orderDate if provided (important for sync downloads)
+    const orderDate = data.orderDate || new Date().toISOString();
     const orderUuid = data.uuid || uuid.v4(); // Generate UUID if not provided
+    const status = data.status || 'Pending'; // Preserve status from remote
+    const firebaseId = data.firebaseId || null; // Preserve firebaseId from remote
     
     // Self-healing: Ensure table exists
     await db.execAsync(`
@@ -548,10 +601,12 @@ export const savePreOrder = async (data) => {
       );
     `);
 
+    const isSynced = firebaseId ? 1 : 0;
+
     const result = await db.runAsync(
-      `INSERT INTO preorders (clientName, mobileNumber, photoUri, notes, tokenNumber, status, orderDate, dueDate, notificationId, totalAmount, uuid, isSynced) 
-       VALUES (?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?, ?, 0)`,
-      [clientName, mobileNumber, photoUri, notes, tokenNumber, orderDate, dueDate, notificationId, totalAmount, orderUuid]
+      `INSERT INTO preorders (clientName, mobileNumber, photoUri, notes, tokenNumber, status, orderDate, dueDate, notificationId, totalAmount, uuid, firebaseId, isSynced) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [clientName, mobileNumber, photoUri, notes, tokenNumber, status, orderDate, dueDate, notificationId, totalAmount, orderUuid, firebaseId, isSynced]
     );
     return { success: true, id: result.lastInsertRowId };
   } catch (error) {
@@ -620,6 +675,41 @@ export const updateUpiSyncStatus = async (localId, firebaseId) => {
     await db.runAsync('UPDATE upi_ids SET firebaseId = ?, isSynced = 1 WHERE id = ?', [firebaseId, localId]);
     return { success: true };
   } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// ==========================================
+// Clear ALL Local Pre-Orders (For cleanup)
+// ==========================================
+export const clearAllLocalPreorders = async () => {
+  try {
+    await db.runAsync('DELETE FROM preorders');
+    console.log('All local preorders cleared');
+    return { success: true };
+  } catch (error) {
+    console.error('Clear Preorders Error:', error);
+    return { success: false, error: error.message };
+  }
+};
+
+// ==========================================
+// Search Bills By Client Name
+// ==========================================
+export const searchBillsByClient = async (query) => {
+  try {
+    if (!query || query.trim().length === 0) return { success: true, bills: [] };
+    const result = await db.getAllAsync(
+      `SELECT * FROM bills WHERE clientName LIKE ? ORDER BY date DESC LIMIT 100`,
+      [`%${query.trim()}%`]
+    );
+    const bills = result.map(b => ({
+      ...b,
+      items: JSON.parse(b.items)
+    }));
+    return { success: true, bills };
+  } catch (error) {
+    console.error('Search Bills Error:', error);
     return { success: false, error: error.message };
   }
 };

@@ -1,20 +1,371 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Linking } from 'react-native';
 import AppButton from '../AppButton';
 import AppInput from '../AppInput';
 import AppCard from '../AppCard';
 import { COLORS } from '../../constants/theme';
+import { saveAppSetting, getAppSetting } from '../../utils/database';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { 
+  triggerDailyReportNotification,
+  triggerWeeklyNotification,
+  triggerMorningNotification,
+  triggerMiddayNotification
+} from '../../utils/notifications';
 
 export default function SettingsReport({ 
   upiList, newUpiLabel, setNewUpiLabel, newUpiValue, setNewUpiValue,
   handleAddUpi, handleSetDefaultUpi, handleDeleteUpi 
 }) {
+  // ─── WhatsApp Group Setting State ───
+  const [waGroupLink, setWaGroupLink] = useState('');
+  const [waGroupName, setWaGroupName] = useState('');
+  const [savedGroupLink, setSavedGroupLink] = useState('');
+  const [savedGroupName, setSavedGroupName] = useState('');
+  const [autoSaveContact, setAutoSaveContact] = useState('yes'); // "yes" or "no"
+
+  // ─── Notification Setting State ───
+  const [notificationTime, setNotificationTime] = useState(new Date());
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [activeTimePicker, setActiveTimePicker] = useState('evening'); // 'morning' | 'midday' | 'evening'
+  const [morningTime, setMorningTime] = useState(new Date());
+  const [middayTime, setMiddayTime] = useState(new Date());
+
+  useEffect(() => {
+    loadSettings();
+  }, []);
+
+  const loadSettings = async () => {
+    const link = await getAppSetting('wa_group_link', '');
+    const name = await getAppSetting('wa_group_name', '');
+    const autoSave = await getAppSetting('auto_save_contact', 'yes');
+    const timeStr = await getAppSetting('notification_time', '20:30');
+    const morningStr = await getAppSetting('notification_morning', '09:00');
+    const middayStr = await getAppSetting('notification_midday', '15:00');
+    
+    setSavedGroupLink(link);
+    setSavedGroupName(name);
+    setWaGroupLink(link);
+    setWaGroupName(name);
+    setAutoSaveContact(autoSave);
+
+    // Setup date objects for time pickers
+    const setupTime = (str, fallbackH, fallbackM) => {
+      const parts = str.split(':');
+      const d = new Date();
+      d.setHours(parseInt(parts[0], 10) || fallbackH);
+      d.setMinutes(parseInt(parts[1], 10) || fallbackM);
+      return d;
+    };
+    setNotificationTime(setupTime(timeStr, 20, 30));
+    setMorningTime(setupTime(morningStr, 9, 0));
+    setMiddayTime(setupTime(middayStr, 15, 0));
+  };
+
+  const handleTimeChange = async (event, selectedDate) => {
+    setShowTimePicker(false);
+    if (selectedDate) {
+      const hours = selectedDate.getHours().toString().padStart(2, '0');
+      const minutes = selectedDate.getMinutes().toString().padStart(2, '0');
+      const timeVal = `${hours}:${minutes}`;
+
+      if (activeTimePicker === 'morning') {
+        setMorningTime(selectedDate);
+        await saveAppSetting('notification_morning', timeVal);
+        Alert.alert('Saved', `Morning notification: ${hours}:${minutes}`);
+      } else if (activeTimePicker === 'midday') {
+        setMiddayTime(selectedDate);
+        await saveAppSetting('notification_midday', timeVal);
+        Alert.alert('Saved', `Mid-day notification: ${hours}:${minutes}`);
+      } else {
+        setNotificationTime(selectedDate);
+        await saveAppSetting('notification_time', timeVal);
+        Alert.alert('Saved', `Evening notification: ${hours}:${minutes}`);
+      }
+    }
+  };
+
+  const openTimePicker = (type) => {
+    setActiveTimePicker(type);
+    setShowTimePicker(true);
+  };
+
+  const testNotification = async (type) => {
+    Alert.alert('Testing...', 'Smart notification generate ho raha hai...');
+    let sent = false;
+    switch (type) {
+      case 'morning':
+        sent = await triggerMorningNotification(true);
+        break;
+      case 'midday':
+        sent = await triggerMiddayNotification(true);
+        break;
+      case 'weekly':
+        sent = await triggerWeeklyNotification(true);
+        break;
+      default:
+        sent = await triggerDailyReportNotification(true);
+    }
+    if (!sent) {
+      Alert.alert('No Data', 'Data nahi mila ya notification fail ho gaya.');
+    }
+  };
+
+  const handleSaveGroupSetting = async () => {
+    if (!waGroupLink.trim()) {
+      Alert.alert('Error', 'Please paste a WhatsApp group invite link');
+      return;
+    }
+    if (!waGroupLink.trim().startsWith('https://chat.whatsapp.com/')) {
+      Alert.alert('Invalid Link', 'Please paste a valid WhatsApp group invite link.\nExample: https://chat.whatsapp.com/XXXXXXXXX');
+      return;
+    }
+    const r1 = await saveAppSetting('wa_group_link', waGroupLink.trim());
+    const r2 = await saveAppSetting('wa_group_name', waGroupName.trim() || 'My Group');
+    if (r1.success && r2.success) {
+      setSavedGroupLink(waGroupLink.trim());
+      setSavedGroupName(waGroupName.trim() || 'My Group');
+      Alert.alert('✅ Saved!', 'WhatsApp group link has been saved.\nNew clients will be added to this group when bill is saved.');
+    } else {
+      Alert.alert('Error', 'Could not save settings');
+    }
+  };
+
+  const handleClearGroup = async () => {
+    Alert.alert('Remove Group', 'Are you sure you want to remove the WhatsApp group setting?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: async () => {
+          await saveAppSetting('wa_group_link', '');
+          await saveAppSetting('wa_group_name', '');
+          setSavedGroupLink('');
+          setSavedGroupName('');
+          setWaGroupLink('');
+          setWaGroupName('');
+          Alert.alert('Removed', 'Group link cleared.');
+      }}
+    ]);
+  };
+
+  const handleToggleAutoSave = async (value) => {
+    setAutoSaveContact(value);
+    await saveAppSetting('auto_save_contact', value);
+  };
+
+  const testGroupLink = () => {
+    if (savedGroupLink) {
+      Linking.openURL(savedGroupLink).catch(() =>
+        Alert.alert('Error', 'Could not open WhatsApp')
+      );
+    }
+  };
+
   return (
     <View style={{ paddingHorizontal: 16 }}>
       <Text style={styles.sectionTitle}>Shop Settings</Text>
-      
+
+      {/* ─── WhatsApp Group Setting Card ─── */}
       <AppCard>
-        <Text style={styles.label}>Manage UPI IDs</Text>
+        <View style={styles.cardHeader}>
+          <Text style={styles.label}>📲 WhatsApp Group Setting</Text>
+          {savedGroupLink ? (
+            <View style={styles.activeBadge}>
+              <Text style={styles.activeBadgeText}>✓ Active</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <Text style={styles.hint}>
+          Jab bhi aap bill save karoge aur client ka mobile number hoga, toh client ko
+          automatically is WhatsApp group me add kiya jayega.
+        </Text>
+
+        {/* Current Saved Group */}
+        {savedGroupLink ? (
+          <View style={styles.savedGroupBox}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.savedGroupName}>
+                👥 {savedGroupName || 'My Group'}
+              </Text>
+              <Text style={styles.savedGroupLink} numberOfLines={1}>
+                {savedGroupLink}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={testGroupLink} style={styles.testBtn}>
+              <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 12 }}>Test</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        <AppInput
+          placeholder="Group Name (e.g. New Customers, VIP)"
+          value={waGroupName}
+          onChangeText={setWaGroupName}
+          style={{ marginTop: 8 }}
+        />
+        <AppInput
+          placeholder="WhatsApp Group Invite Link"
+          value={waGroupLink}
+          onChangeText={setWaGroupLink}
+          style={{ marginTop: 4 }}
+        />
+
+        {/* How to get link instruction */}
+        <View style={styles.instructionBox}>
+          <Text style={styles.instructionTitle}>📌 Group link kaise banaye?</Text>
+          <Text style={styles.instructionText}>
+            1. Pehle apna WhatsApp group kholein (Aap Admin hone chahiye){'\n'}
+            2. Group ke naam pe tap karein (Group Info){'\n'}
+            3. Thoda niche scroll karein aur <Text style={{fontWeight:'bold'}}>"Invite via link"</Text> dabayein{'\n'}
+            4. <Text style={{fontWeight:'bold'}}>"Copy link"</Text> dabayein{'\n'}
+            5. Waapas aakar upar box mein paste ('Paste') karein!
+          </Text>
+          <AppButton 
+            title="Open WhatsApp" 
+            variant="outline"
+            style={{ marginTop: 10, backgroundColor: '#fff', borderColor: '#bfdbfe' }}
+            textStyle={{ color: COLORS.primary }}
+            onPress={() => {
+              Linking.openURL('whatsapp://app').catch(() => {
+                Alert.alert('Error', 'WhatsApp app nahi mili.');
+              });
+            }}
+          />
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+          <AppButton
+            title="💾 Save Group"
+            variant="primary"
+            onPress={handleSaveGroupSetting}
+            style={{ flex: 2 }}
+          />
+          {savedGroupLink ? (
+            <AppButton
+              title="Remove"
+              variant="danger"
+              onPress={handleClearGroup}
+              style={{ flex: 1, backgroundColor: '#fee2e2', borderColor: '#fee2e2' }}
+              textStyle={{ color: '#ef4444', fontSize: 12 }}
+            />
+          ) : null}
+        </View>
+      </AppCard>
+
+      {/* ─── Auto-Save Contact Toggle ─── */}
+      <AppCard>
+        <Text style={styles.label}>📱 Auto Save Contact</Text>
+        <Text style={styles.hint}>
+          Bill save hone par client ka number automatically phone contacts me save ho?
+        </Text>
+        <View style={styles.toggleRow}>
+          <TouchableOpacity
+            style={[styles.toggleBtn, autoSaveContact === 'yes' && styles.toggleBtnActive]}
+            onPress={() => handleToggleAutoSave('yes')}
+          >
+            <Text style={[styles.toggleText, autoSaveContact === 'yes' && styles.toggleTextActive]}>
+              ✅ Haan (Auto Save)
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.toggleBtn, autoSaveContact === 'no' && styles.toggleBtnDanger]}
+            onPress={() => handleToggleAutoSave('no')}
+          >
+            <Text style={[styles.toggleText, autoSaveContact === 'no' && styles.toggleTextDanger]}>
+              ❌ Nahi (Skip)
+            </Text>
+          </TouchableOpacity>
+        </View>
+        {autoSaveContact === 'yes' && (
+          <Text style={[styles.hint, { color: COLORS.success, marginTop: 6 }]}>
+            ✓ Client ka number bill save hote hi phone contacts me save hoga (permission maangi jayegi)
+          </Text>
+        )}
+      </AppCard>
+
+      {/* ─── Smart Notifications Setting ─── */}
+      <AppCard>
+        <Text style={styles.label}>🧠 Smart Notifications</Text>
+        <Text style={styles.hint}>
+          AI-powered smart notifications — subah plan, dopahar check, raat summary, hafte ka report.
+        </Text>
+
+        {/* Morning Notification */}
+        <View style={styles.notifRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.notifTitle}>🌅 Morning Plan</Text>
+            <Text style={styles.notifDesc}>Pre-orders + revenue prediction</Text>
+          </View>
+          <Text style={styles.notifTime}>
+            {morningTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </Text>
+          <TouchableOpacity onPress={() => openTimePicker('morning')} style={styles.changeBtn}>
+            <Text style={styles.changeBtnText}>⏰</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => testNotification('morning')} style={styles.testSmallBtn}>
+            <Text style={styles.testSmallBtnText}>Test</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Midday Notification */}
+        <View style={styles.notifRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.notifTitle}>🌤️ Mid-Day Check</Text>
+            <Text style={styles.notifDesc}>Target vs actual sale</Text>
+          </View>
+          <Text style={styles.notifTime}>
+            {middayTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </Text>
+          <TouchableOpacity onPress={() => openTimePicker('midday')} style={styles.changeBtn}>
+            <Text style={styles.changeBtnText}>⏰</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => testNotification('midday')} style={styles.testSmallBtn}>
+            <Text style={styles.testSmallBtnText}>Test</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Evening Notification */}
+        <View style={styles.notifRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.notifTitle}>🌙 Evening Summary</Text>
+            <Text style={styles.notifDesc}>Full smart hisab + churn alerts</Text>
+          </View>
+          <Text style={styles.notifTime}>
+            {notificationTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </Text>
+          <TouchableOpacity onPress={() => openTimePicker('evening')} style={styles.changeBtn}>
+            <Text style={styles.changeBtnText}>⏰</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => testNotification('evening')} style={styles.testSmallBtn}>
+            <Text style={styles.testSmallBtnText}>Test</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Weekly Notification */}
+        <View style={styles.notifRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.notifTitle}>📅 Weekly Report</Text>
+            <Text style={styles.notifDesc}>Har Sunday — hafta ka summary</Text>
+          </View>
+          <Text style={[styles.notifTime, { color: COLORS.textSecondary }]}>Sun 9PM</Text>
+          <TouchableOpacity onPress={() => testNotification('weekly')} style={[styles.testSmallBtn, { marginLeft: 32 }]}>
+            <Text style={styles.testSmallBtnText}>Test</Text>
+          </TouchableOpacity>
+        </View>
+
+        {showTimePicker && (
+          <DateTimePicker
+            value={activeTimePicker === 'morning' ? morningTime : activeTimePicker === 'midday' ? middayTime : notificationTime}
+            mode="time"
+            is24Hour={false}
+            display="default"
+            onChange={handleTimeChange}
+          />
+        )}
+      </AppCard>
+
+      {/* ─── UPI IDs Card ─── */}
+      <AppCard>
+        <Text style={styles.label}>💳 Manage UPI IDs</Text>
         
         <AppInput
           placeholder="Label (e.g. Shop, Personal)"
@@ -71,7 +422,44 @@ export default function SettingsReport({
 
 const styles = StyleSheet.create({
   sectionTitle: { fontSize: 20, fontWeight: '700', color: COLORS.text, marginBottom: 16 },
-  label: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 12 },
+  label: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  activeBadge: { backgroundColor: '#dcfce7', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 12, borderWidth: 1, borderColor: '#bbf7d0' },
+  activeBadgeText: { color: COLORS.success, fontSize: 12, fontWeight: '700' },
+  hint: { fontSize: 13, color: COLORS.textSecondary, marginBottom: 10, lineHeight: 19 },
+  savedGroupBox: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#f0fdf4', borderRadius: 10, padding: 12,
+    borderWidth: 1, borderColor: '#bbf7d0', marginBottom: 12
+  },
+  savedGroupName: { fontWeight: '700', color: '#15803d', fontSize: 14 },
+  savedGroupLink: { color: COLORS.textSecondary, fontSize: 11, marginTop: 2 },
+  testBtn: { padding: 8 },
+  instructionBox: {
+    backgroundColor: '#eff6ff', borderRadius: 8, padding: 12,
+    marginTop: 8, borderWidth: 1, borderColor: '#bfdbfe'
+  },
+  instructionTitle: { fontWeight: '700', color: COLORS.primary, marginBottom: 6, fontSize: 13 },
+  instructionText: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 20 },
+  toggleRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  toggleBtn: {
+    flex: 1, paddingVertical: 10, borderRadius: 10,
+    borderWidth: 1.5, borderColor: COLORS.border,
+    alignItems: 'center', backgroundColor: COLORS.background
+  },
+  toggleBtnActive: { borderColor: COLORS.success, backgroundColor: '#dcfce7' },
+  toggleBtnDanger: { borderColor: COLORS.danger, backgroundColor: '#fee2e2' },
+  toggleText: { fontWeight: '600', color: COLORS.textSecondary, fontSize: 13 },
+  toggleTextActive: { color: '#15803d' },
+  toggleTextDanger: { color: COLORS.danger },
   divider: { height: 1, backgroundColor: COLORS.border, marginVertical: 16 },
   upiRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  notifRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  notifTitle: { fontWeight: '700', color: COLORS.text, fontSize: 14 },
+  notifDesc: { fontSize: 11, color: COLORS.textSecondary },
+  notifTime: { fontWeight: '700', color: COLORS.primary, fontSize: 13, marginRight: 8 },
+  changeBtn: { padding: 6, marginRight: 4 },
+  changeBtnText: { fontSize: 16 },
+  testSmallBtn: { backgroundColor: '#eff6ff', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: '#bfdbfe' },
+  testSmallBtnText: { color: COLORS.primary, fontWeight: '700', fontSize: 11 },
 });

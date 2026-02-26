@@ -1,4 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { FlashList } from '@shopify/flash-list';
+import ClientDetailsCard from '../components/calculator/ClientDetailsCard';
+import QuickEntryCard from '../components/calculator/QuickEntryCard';
 import {
   View,
   Text,
@@ -15,14 +18,17 @@ import {
   TouchableOpacity,
   TextInput,
   FlatList,
-  ActivityIndicator
+  ActivityIndicator,
+  Pressable
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
 import QRCode from 'react-native-qrcode-svg';
 import * as Speech from 'expo-speech';
 import * as Contacts from 'expo-contacts';
-import { saveBill, initDatabase, getUpiIds } from '../utils/database';
+import { saveBill, initDatabase, getUpiIds, getAppSetting } from '../utils/database';
 import { syncData } from '../utils/sync';
+import { printThermalReceipt } from '../utils/printer';
 
 // Reusable Components & Theme
 import AppButton from '../components/AppButton';
@@ -35,16 +41,10 @@ export default function CalculatorScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   
   // State
-  const [clientName, setClientName] = useState('');
-  const [customerMobile, setCustomerMobile] = useState('');
-  const [showMobileInput, setShowMobileInput] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [currentBill, setCurrentBill] = useState(null);
   const [shopUpiId, setShopUpiId] = useState(''); 
   const [availableUpiIds, setAvailableUpiIds] = useState([]);
-  const [price, setPrice] = useState('');
-  const [quantity, setQuantity] = useState('');
-  const [unit, setUnit] = useState('meter');
   const [items, setItems] = useState([]);
   const [totalQty, setTotalQty] = useState(0);
   const [totalAmount, setTotalAmount] = useState(0);
@@ -59,15 +59,10 @@ export default function CalculatorScreen({ navigation }) {
   const [contactSearch, setContactSearch] = useState('');
 
   // Refs
-  const priceRef = useRef(null);
-  const quantityRef = useRef(null);
-  const clientNameRef = useRef(null);
-  const mobileRef = useRef(null);
   const scrollViewRef = useRef(null);
   const lastTap = useRef(null);
-
-  // Computed
-  const amount = (parseFloat(price) || 0) * (parseFloat(quantity) || 0);
+  const clientDetailsRef = useRef(null);
+  const quickEntryRef = useRef(null);
 
   // Swipe Gesture
   const panResponder = useRef(
@@ -110,51 +105,39 @@ export default function CalculatorScreen({ navigation }) {
     }
   };
 
-  const addItem = () => {
-    const p = parseFloat(price);
-    const q = parseFloat(quantity);
-
-    if (!p || !q) {
-      Alert.alert('Error', 'Please enter price and quantity');
-      return;
-    }
-
-    const newItem = { price: p, quantity: q, unit, amount: p * q };
-    setItems([...items, newItem]);
-    setPrice('');
-    setQuantity('');
-    setTimeout(() => priceRef.current?.focus(), 100);
-  };
+  const addItem = useCallback((newItem) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setItems(prev => [...prev, newItem]);
+  }, []);
 
 
 
   const removeItem = (index) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setItems(items.filter((_, i) => i !== index));
   };
 
-  const editItem = (item, index) => {
-    setPrice(item.price.toString());
-    setQuantity(item.quantity.toString());
-    setUnit(item.unit);
+  const editItem = useCallback((item, index) => {
+    quickEntryRef.current?.setEditMode(item);
     removeItem(index);
-    priceRef.current?.focus();
-  };
+  }, [items]);
 
-  const clearAll = () => {
+  const clearAll = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     Alert.alert('Clear All', 'Are you sure?', [
       { text: 'Cancel', style: 'cancel' },
       { 
         text: 'Clear', 
         style: 'destructive', 
         onPress: () => {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
           setItems([]);
-          setPrice('');
-          setQuantity('');
-          priceRef.current?.focus();
+          quickEntryRef.current?.reset();
+          quickEntryRef.current?.focusPrice();
         } 
       }
     ]);
-  };
+  }, []);
 
   const speakBillAmount = async (name, amountVal) => {
     try {
@@ -201,7 +184,8 @@ export default function CalculatorScreen({ navigation }) {
       return;
     }
 
-    let finalClientName = clientName.trim();
+    const details = clientDetailsRef.current?.getDetails() || { clientName: '', customerMobile: '' };
+    let finalClientName = details.clientName.trim();
     if (!finalClientName) {
       const now = new Date();
       finalClientName = `Guest-${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}`;
@@ -211,13 +195,67 @@ export default function CalculatorScreen({ navigation }) {
       clientName: finalClientName,
       totalAmount,
       items,
-      mobile: customerMobile.trim()
+      mobile: details.customerMobile.trim()
     });
     setFinalAmount(totalAmount.toString());
     setShowPaymentModal(true);
     
     // Speak the bill details
-    speakBillAmount(clientName, totalAmount);
+    speakBillAmount(finalClientName, totalAmount);
+  };
+
+  // ─── Save phone contact helper ───
+  const saveToPhoneContacts = async (name, mobile) => {
+    try {
+      const { status } = await Contacts.requestPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Denied', 'Contacts permission nahi mili. Settings me jaake allow karein.');
+        return false;
+      }
+
+      // Check if already exists
+      const { data: existing } = await Contacts.getContactsAsync({
+        fields: [Contacts.Fields.PhoneNumbers],
+        name: name,
+      });
+      const alreadySaved = existing.some(c =>
+        c.phoneNumbers?.some(p => p.number?.replace(/\D/g, '').endsWith(mobile))
+      );
+
+      if (alreadySaved) {
+        console.log('Contact already in phone:', name);
+        return true;
+      }
+
+      // Save new contact
+      await Contacts.addContactAsync({
+        [Contacts.Fields.FirstName]: name,
+        [Contacts.Fields.PhoneNumbers]: [
+          { label: 'mobile', number: mobile }
+        ],
+      });
+      console.log('Contact saved to phone:', name, mobile);
+      return true;
+    } catch (e) {
+      console.error('Phone Contact Save Error:', e);
+      return false;
+    }
+  };
+
+  // ─── Send WA Group invite link to client ───
+  const addToWhatsAppGroup = async (mobile, groupLink) => {
+    try {
+      const msg = `Namaste! Aaj ka bill ban gaya hai.\nNaye product updates aur offers ke liye hamare group me judne ke liye is link par click karein:\n${groupLink}`;
+      const url = `whatsapp://send?phone=91${mobile}&text=${encodeURIComponent(msg)}`;
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        Alert.alert('WhatsApp Error', 'WhatsApp install nahi hai ya open nahi ho raha.');
+      }
+    } catch (e) {
+      console.error('WA Group Error:', e);
+    }
   };
 
   const saveBillToDatabase = async () => {
@@ -236,14 +274,69 @@ export default function CalculatorScreen({ navigation }) {
       });
 
       if (result.success) {
-        Alert.alert('Success', 'Bill saved successfully!');
+        // ─── Reset UI ───
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setShowPaymentModal(false);
-        setClientName('');
-        setCustomerMobile('');
+        clientDetailsRef.current?.reset();
+        quickEntryRef.current?.reset();
         setItems([]);
-        setPrice('');
-        setQuantity('');
-        clientNameRef.current?.focus();
+
+        const hasMobile = currentBill.mobile && currentBill.mobile.length >= 10;
+
+        if (hasMobile) {
+          // ─── Read Settings ───
+          const autoSave  = await getAppSetting('auto_save_contact', 'yes');
+          const groupLink = await getAppSetting('wa_group_link', '');
+          const groupName = await getAppSetting('wa_group_name', 'WhatsApp Group');
+
+          let contactSaved = false;
+
+          // Step 1: Auto-save to phone contacts
+          // Avoid saving 'Guest-...' if no name was provided to keep the phonebook clean
+          const isGuestName = currentBill.clientName.startsWith('Guest-');
+          
+          if (autoSave === 'yes' && !isGuestName) {
+            contactSaved = await saveToPhoneContacts(
+              currentBill.clientName,
+              currentBill.mobile
+            );
+          }
+
+          // Step 2: Add to WhatsApp group (if group is configured)
+          if (groupLink) {
+            Alert.alert(
+              '✅ Bill Saved!',
+              `${contactSaved ? '📱 Contact phone me save ho gaya.\n' : ''}${isGuestName ? '⚠️ Name add nahi kiya tha isliye phone me save nahi hua.\n' : ''}\n📲 Kya aap WhatsApp group me add karna chahte ho?`,
+              [
+                {
+                  text: 'Baad mein',
+                  style: 'cancel',
+                  onPress: () => clientNameRef.current?.focus()
+                },
+                {
+                  text: '📲 Invite Bheje',
+                  onPress: async () => {
+                    await addToWhatsAppGroup(currentBill.mobile, groupLink);
+                    clientNameRef.current?.focus();
+                  }
+                }
+              ]
+            );
+          } else {
+            // No group configured
+            Alert.alert(
+              '✅ Bill Saved!',
+              contactSaved
+                ? `📱 ${currentBill.clientName} ka contact phone me save ho gaya.`
+                : 'Bill successfully saved!'
+            );
+            clientNameRef.current?.focus();
+          }
+        } else {
+          // No mobile number entered
+          Alert.alert('✅ Bill Saved!', 'Bill successfully saved!');
+          clientNameRef.current?.focus();
+        }
       } else {
         throw new Error(result.error);
       }
@@ -273,11 +366,10 @@ export default function CalculatorScreen({ navigation }) {
 
   const onRefresh = React.useCallback(() => {
     setRefreshing(true);
-    setPrice('');
-    setQuantity('');
+    quickEntryRef.current?.reset();
     setTimeout(() => {
       setRefreshing(false);
-      priceRef.current?.focus();
+      quickEntryRef.current?.focusPrice();
     }, 500); 
   }, []);
 
@@ -327,25 +419,20 @@ export default function CalculatorScreen({ navigation }) {
   };
 
   const handleContactSelect = (contact) => {
-    setClientName(contact.name);
-    
     if (contact.phoneNumbers && contact.phoneNumbers.length > 0) {
       let num = contact.phoneNumbers[0].number;
-      // Remove all non-numeric characters (keep + if you want, but typically 10 digits implies local)
       const cleaned = num.replace(/\D/g, '');
       const finalNum = cleaned.length > 10 ? cleaned.slice(-10) : cleaned;
       
-      setCustomerMobile(finalNum);
-      setShowMobileInput(true);
+      clientDetailsRef.current?.setContact(contact.name, finalNum);
     } else {
-      setCustomerMobile('');
-      setShowMobileInput(true);
+      clientDetailsRef.current?.setContact(contact.name, '');
     }
     
     setShowContactModal(false);
     setContactSearch('');
     setTimeout(() => {
-       priceRef.current?.focus();
+       quickEntryRef.current?.focusPrice();
     }, 500);
   };
 
@@ -355,230 +442,117 @@ export default function CalculatorScreen({ navigation }) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       {...panResponder.panHandlers}
     >
-      <ScrollView 
+      <FlashList
         ref={scrollViewRef}
-        style={styles.scrollView}
-        contentContainerStyle={{ paddingBottom: 150 }}
+        data={items.length > 0 ? items : []}
+        estimatedItemSize={70}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} tintColor={COLORS.primary} />
         }
-      >
-        {/* Header */}
-        <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-          <Text style={styles.headerTitle}>New Bill</Text>
-        </View>
-
-        {/* Navigation Links */}
-        <View style={styles.topActions}>
-          <AppButton 
-            title="📅 Bookings" 
-            variant="outline"
-            style={{ flex: 1, backgroundColor: '#f0fdf4', borderColor: '#bbf7d0', paddingVertical: 8, height: 40, marginRight: 8 }}
-            textStyle={{ color: '#15803d', fontSize: 13 }}
-            onPress={() => navigation.navigate('PreOrder')}
-          />
-          <AppButton 
-            title="📸 Gallery" 
-            variant="outline"
-            style={{ flex: 1, backgroundColor: '#fef3c7', borderColor: '#fcd34d', paddingVertical: 8, height: 40, marginRight: 8 }}
-            textStyle={{ color: '#b45309', fontSize: 13 }}
-            onPress={() => navigation.navigate('Gallery')}
-          />
-          <AppButton 
-            title="Reports →" 
-            variant="outline"
-            style={{ flex: 1, backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', paddingVertical: 8, height: 40 }}
-            textStyle={{ color: COLORS.primary, fontSize: 13 }}
-            onPress={() => navigation.navigate('Reports')}
-          />
-        </View>
-
-        {/* Client Details */}
-        <AppCard>
-          <View style={styles.cardHeaderRow}>
-            <Text style={styles.label}>Client Details</Text>
-            <View style={{flexDirection:'row', gap:10}}>
-                <TouchableOpacity onPress={openContactPicker}>
-                    <Text style={[styles.linkText, { marginRight: 8 }]}>📖 Contacts</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => {
-                    setShowMobileInput(!showMobileInput);
-                    if (!showMobileInput) setTimeout(() => mobileRef.current?.focus(), 100);
-                }}>
-                   <Text style={[styles.linkText, showMobileInput && { color: COLORS.success }]}>
-                     {showMobileInput ? 'Hide Mobile' : 'Add Mobile'}
-                   </Text>
-                </TouchableOpacity>
-            </View>
+        contentContainerStyle={{ paddingBottom: 150 }}
+        ListHeaderComponent={<>
+          <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
+            <Text style={styles.headerTitle}>New Bill</Text>
           </View>
-          
-          <AppInput
-            ref={clientNameRef}
-            placeholder="Client Name (Optional)"
-            value={clientName}
-            onChangeText={setClientName}
-            returnKeyType="next"
-            onSubmitEditing={() => showMobileInput ? mobileRef.current?.focus() : priceRef.current?.focus()}
-          />
-          
-          {showMobileInput && (
-            <AppInput
-              ref={mobileRef}
-              label="Mobile Number"
-              placeholder="Enter 10-digit number"
-              value={customerMobile}
-              onChangeText={setCustomerMobile}
-              keyboardType="phone-pad"
-              maxLength={15}
-              style={{ borderColor: COLORS.success }}
-              returnKeyType="next"
-              onSubmitEditing={() => priceRef.current?.focus()}
+          <View style={styles.topActions}>
+            <AppButton 
+              title="📅 Bookings" 
+              variant="outline"
+              style={{ flex: 1, backgroundColor: '#f0fdf4', borderColor: '#bbf7d0', paddingVertical: 8, height: 40, marginRight: 8 }}
+              textStyle={{ color: '#15803d', fontSize: 13 }}
+              onPress={() => navigation.navigate('PreOrder')}
             />
-          )}
-        </AppCard>
-
-
-
-        {/* Quick Entry */}
-        <AppCard>
-          <Text style={styles.label}>Quick Entry</Text>
-          <View style={styles.row}>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <AppInput
-                ref={priceRef}
-                label="Price (₹)"
-                value={price}
-                onChangeText={setPrice}
-                placeholder="0"
-                keyboardType="decimal-pad"
-                returnKeyType="next"
-                onSubmitEditing={() => quantityRef.current?.focus()}
-                blurOnSubmit={false}
-              />
-            </View>
-            <View style={{ flex: 1, marginLeft: 8 }}>
-              <AppInput
-                ref={quantityRef}
-                label="Quantity"
-                value={quantity}
-                onChangeText={setQuantity}
-                placeholder="0"
-                keyboardType="decimal-pad"
-                returnKeyType="done"
-                onSubmitEditing={addItem}
-              />
-            </View>
+            <AppButton 
+              title="Reports →" 
+              variant="outline"
+              style={{ flex: 1, backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', paddingVertical: 8, height: 40 }}
+              textStyle={{ color: COLORS.primary, fontSize: 13 }}
+              onPress={() => navigation.navigate('Reports')}
+            />
           </View>
-
-          <View style={styles.row}>
-             <View style={{ flex: 1, marginRight: 8 }}>
-                 <Text style={[styles.smallLabel, { marginBottom: 8 }]}>Unit</Text>
-                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-                   {['meter', 'foot', 'piece', 'yard'].map((u) => (
-                     <AppButton
-                       key={u}
-                       title={u}
-                       variant={unit === u ? 'primary' : 'outline'}
-                       onPress={() => setUnit(u)}
-                       style={{ 
-                         flex: 1, 
-                         minWidth: 60, 
-                         paddingVertical: 8, 
-                         paddingHorizontal: 0,
-                         backgroundColor: unit === u ? COLORS.primary : COLORS.background 
-                       }}
-                       textStyle={{ fontSize: 12 }}
-                     />
-                   ))}
-                 </View>
-             </View>
-             <View style={{ flex: 1, marginLeft: 8 }}>
-                <Text style={styles.smallLabel}>Amount</Text>
-                <View style={styles.amountBox}>
-                  <Text style={styles.amountText}>₹{amount.toFixed(2)}</Text>
-                </View>
-             </View>
-          </View>
-          
-          <AppButton 
-             title="↓ Hide Keypad" 
-             variant="ghost" 
-             onPress={Keyboard.dismiss} 
-             style={{ marginTop: 8 }}
+          <ClientDetailsCard 
+            ref={clientDetailsRef} 
+            onOpenContactPicker={openContactPicker} 
+            onSubmitEditing={() => quickEntryRef.current?.focusPrice()} 
           />
-        </AppCard>
-
-        {/* Items List */}
-        <AppCard>
-          <View style={styles.cardHeaderRow}>
-            <Text style={styles.label}>Items ({items.length})</Text>
-            {items.length > 0 && <Text style={styles.hintText}>Double tap to edit</Text>}
+          <QuickEntryCard 
+            ref={quickEntryRef} 
+            onAddItem={addItem} 
+          />
+          <AppCard style={{ marginBottom: items.length > 0 ? 0 : 16, borderBottomLeftRadius: items.length > 0 ? 0 : 16, borderBottomRightRadius: items.length > 0 ? 0 : 16 }}>
+            <View style={styles.cardHeaderRow}>
+              <Text style={styles.label}>Items ({items.length})</Text>
+              {items.length > 0 && <Text style={styles.hintText}>Double tap to edit</Text>}
+            </View>
+            {items.length === 0 && (
+              <Text style={styles.emptyText}>No items added yet</Text>
+            )}
+          </AppCard>
+        </>}
+        renderItem={({ item, index }) => (
+          <View style={{ paddingHorizontal: 16, backgroundColor: COLORS.surface, marginHorizontal: 16 }}>
+            <Pressable 
+              style={({ pressed }) => [styles.itemRow, { opacity: pressed ? 0.9 : 1, padding: 0 }]}
+              android_ripple={{ color: 'rgba(0,0,0,0.05)', borderless: false }}
+              onPress={() => {
+                 const now = Date.now();
+                 if (lastTap.current && (now - lastTap.current) < 300) {
+                     editItem(item, index);
+                 } else {
+                     lastTap.current = now;
+                 }
+              }}
+            >
+              <View style={{ flex: 1, paddingVertical: 12, paddingHorizontal: 16 }}>
+                <Text style={styles.itemText}>{item.quantity} {item.unit} x ₹{item.price}</Text>
+                <Text style={styles.itemSubText}>Ref: {index + 1}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 16 }}>
+                <Text style={styles.itemAmount}>₹{item.amount.toFixed(2)}</Text>
+                <Pressable 
+                  onPress={() => removeItem(index)} 
+                  hitSlop={15}
+                  style={({ pressed }) => [styles.deleteBtn, { opacity: pressed ? 0.6 : 1, transform: [{ scale: pressed ? 0.9 : 1 }] }]}
+                >
+                  <Text style={{ color: '#ef4444', fontWeight: 'bold' }}>×</Text>
+                </Pressable>
+              </View>
+            </Pressable>
           </View>
-
-          {items.length === 0 ? (
-            <Text style={styles.emptyText}>No items added yet</Text>
-          ) : (
-            items.map((item, index) => (
-              <TouchableOpacity 
-                key={index} 
-                style={styles.itemRow}
-                activeOpacity={0.7}
-                onPress={() => {
-                   const now = Date.now();
-                   if (lastTap.current && (now - lastTap.current) < 300) {
-                       editItem(item, index);
-                   } else {
-                       lastTap.current = now;
-                   }
-                }}
-              >
-                <View>
-                  <Text style={styles.itemText}>{item.quantity} {item.unit} x ₹{item.price}</Text>
-                  <Text style={styles.itemSubText}>Ref: {index + 1}</Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={styles.itemAmount}>₹{item.amount.toFixed(2)}</Text>
-                  <TouchableOpacity onPress={() => removeItem(index)} style={styles.deleteBtn}>
-                    <Text style={{ color: '#ef4444', fontWeight: 'bold' }}>×</Text>
-                  </TouchableOpacity>
-                </View>
-              </TouchableOpacity>
-            ))
+        )}
+        ListFooterComponent={<>
+          {items.length > 0 && (
+            <View style={{ height: 16, backgroundColor: COLORS.surface, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, marginHorizontal: 16, marginBottom: 16 }} />
           )}
-        </AppCard>
-
-        {/* Summary Card */}
-        <View style={styles.summaryCard}>
-            <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Total Qty</Text>
-                <Text style={styles.summaryValue}>{totalQty.toFixed(2)}</Text>
-            </View>
-            <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Total Amount</Text>
-                <Text style={styles.summaryTotal}>₹{totalAmount.toFixed(2)}</Text>
-            </View>
-        </View>
-
-        {/* Footer Actions */}
-        <View style={styles.footerActions}>
-           <AppButton 
-             title="Clear" 
-             variant="danger" 
-             onPress={clearAll} 
-             style={{ flex: 1, backgroundColor: '#fee2e2', borderColor: '#fee2e2' }}
-             textStyle={{ color: '#ef4444' }}
-           />
-           <AppButton 
-             title="Submit Bill" 
-             variant="primary" 
-             onPress={submitBill} 
-             disabled={items.length === 0}
-             style={{ flex: 2 }}
-           />
-        </View>
-
-      </ScrollView>
+          <View style={styles.summaryCard}>
+              <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Total Qty</Text>
+                  <Text style={styles.summaryValue}>{totalQty.toFixed(2)}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Total Amount</Text>
+                  <Text style={styles.summaryTotal}>₹{totalAmount.toFixed(2)}</Text>
+              </View>
+          </View>
+          <View style={styles.footerActions}>
+             <AppButton 
+               title="Clear" 
+               variant="danger" 
+               onPress={clearAll} 
+               style={{ flex: 1, backgroundColor: '#fee2e2', borderColor: '#fee2e2' }}
+               textStyle={{ color: '#ef4444' }}
+             />
+             <AppButton 
+               title="Submit Bill" 
+               variant="primary" 
+               onPress={submitBill} 
+               disabled={items.length === 0}
+               style={{ flex: 2 }}
+             />
+          </View>
+        </>}
+      />
 
       {/* Payment Modal */}
       <Modal visible={showPaymentModal} transparent animationType="slide" onRequestClose={() => setShowPaymentModal(false)}>
@@ -645,14 +619,24 @@ export default function CalculatorScreen({ navigation }) {
             
             <Text style={styles.scanText}>Scan with any UPI App • Swipe for more</Text>
 
+            <View style={{ flexDirection: 'row', gap: 12, width: '100%', marginBottom: 12 }}>
+
             {currentBill?.mobile?.length > 9 && (
               <AppButton 
-                title="💬 Share on WhatsApp" 
+                title="💬 WhatsApp" 
                 variant="success" 
-                style={{ width: '100%', marginBottom: 12, backgroundColor: '#22c55e' }}
+                style={{ flex: 1, backgroundColor: '#22c55e' }}
                 onPress={() => shareOnWhatsApp(currentBill.clientName, currentBill.mobile, currentBill.items, currentBill.totalAmount)}
               />
             )}
+               <AppButton 
+                 title="🖨️ Print Bill" 
+                 variant="secondary" 
+                 style={{ flex: 1, backgroundColor: '#0f172a' }}
+                 textStyle={{ color: '#fff' }}
+                 onPress={() => printThermalReceipt(currentBill, shopUpiId)}
+               />
+            </View>
 
             <View style={{ flexDirection: 'row', gap: 12, width: '100%' }}>
                <AppButton title="Cancel" variant="secondary" onPress={() => setShowPaymentModal(false)} style={{ flex: 1 }} />

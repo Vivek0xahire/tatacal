@@ -4,6 +4,8 @@ import { LineChart } from 'react-native-chart-kit';
 import AppButton from '../AppButton';
 import AppInput from '../AppInput';
 import AppCard from '../AppCard';
+import BillItem from './BillItem';
+import { FlashList } from '@shopify/flash-list';
 import { COLORS } from '../../constants/theme';
 
 export default function MonthlyReport({
@@ -108,51 +110,28 @@ export default function MonthlyReport({
             </AppCard>
           )}
 
-          <AppCard>
-            <Text style={styles.label}>All Bills</Text>
-            {monthlyData.bills.slice(0, 30).map((bill, index) => (
-              <TouchableOpacity
-                key={index}
-                style={styles.billCard}
-                onPress={() => toggleExpand(bill.id)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.billHeader}>
-                  <Text style={styles.billClient}>{bill.clientName}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={styles.billAmount}>₹{bill.totalAmount.toFixed(0)}</Text>
-                    <TouchableOpacity
-                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                      onPress={() => handleDeleteBill(bill.id)}
-                      style={{ marginLeft: 10 }}
-                    >
-                      <Text style={{ color: COLORS.danger, fontSize: 18, fontWeight: 'bold' }}>×</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-                <Text style={styles.billDetails}>
-                   {new Date(bill.date).toLocaleDateString()} • {bill.items.length} items
-                </Text>
-
-                {expandedBillId === bill.id && (
-                  <View style={styles.expandedDetails}>
-                    <View style={styles.divider} />
-                    {bill.mobileNumber ? (
-                      <TouchableOpacity style={styles.callRow} onPress={() => handleCall(bill.mobileNumber)}>
-                         <Text style={styles.callLabel}>📱 Mobile: {bill.mobileNumber}</Text>
-                         <Text style={styles.callIcon}>📞 Call</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                    {bill.items.map((item, i) => (
-                      <View key={i} style={styles.itemRow}>
-                        <Text style={styles.itemTextDetail}>{i + 1}. {item.quantity} {item.unit} x ₹{item.price}</Text>
-                        <Text style={styles.itemAmountDetail}>₹{item.amount.toFixed(0)}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </TouchableOpacity>
-            ))}
+          <AppCard style={{ padding: 0 }}>
+            <View style={{ padding: 16 }}>
+              <Text style={styles.label}>All Bills</Text>
+            </View>
+            <View style={{ flex: 1, minHeight: 300, width: '100%', paddingHorizontal: 16 }}>
+              <FlashList
+                data={monthlyData.bills.slice(0, 30)}
+                estimatedItemSize={120}
+                keyExtractor={(item, index) => item.id ? item.id.toString() : index.toString()}
+                renderItem={({ item: bill }) => {
+                  const billWithExpanded = { ...bill, expanded: expandedBillId === bill.id };
+                  return (
+                    <BillItem
+                      bill={billWithExpanded}
+                      onPress={toggleExpand}
+                      onDelete={handleDeleteBill}
+                      onCall={handleCall}
+                    />
+                  );
+                }}
+              />
+            </View>
           </AppCard>
         </>
       )}

@@ -10,6 +10,7 @@ import {
   Linking,
   Modal,
   PanResponder, 
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DashboardReport from '../components/reports/DashboardReport';
@@ -21,12 +22,14 @@ import {
 import { syncData, deleteRemoteItem } from '../utils/sync';
 import { COLORS } from '../constants/theme';
 
-// Sub-components
-import DailyReport from '../components/reports/DailyReport';
-import MonthlyReport from '../components/reports/MonthlyReport';
-import MarketingReport from '../components/reports/MarketingReport';
-import TopBuyersReport from '../components/reports/TopBuyersReport';
-import SettingsReport from '../components/reports/SettingsReport';
+// Sub-components (Lazy Loaded)
+const DailyReport = React.lazy(() => import('../components/reports/DailyReport'));
+const MonthlyReport = React.lazy(() => import('../components/reports/MonthlyReport'));
+const MarketingReport = React.lazy(() => import('../components/reports/MarketingReport'));
+const TopBuyersReport = React.lazy(() => import('../components/reports/TopBuyersReport'));
+const SettingsReport = React.lazy(() => import('../components/reports/SettingsReport'));
+const SearchReport = React.lazy(() => import('../components/reports/SearchReport'));
+const SmartInsightsReport = React.lazy(() => import('../components/reports/SmartInsightsReport'));
 
 export default function ReportsScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -37,7 +40,7 @@ export default function ReportsScreen({ navigation }) {
     activeTabRef.current = activeTab;
   }, [activeTab]);
   
-  const tabOrder = ['dashboard', 'daily', 'monthly', 'topbuyers', 'marketing', 'feedback', 'analytics', 'birthdays', 'settings'];
+  const tabOrder = ['dashboard', 'smart', 'search', 'daily', 'monthly', 'topbuyers', 'marketing', 'feedback', 'analytics', 'birthdays', 'settings'];
   
   const panResponder = useRef(
     PanResponder.create({
@@ -515,7 +518,7 @@ export default function ReportsScreen({ navigation }) {
               onPress={() => setActiveTab(tab)}
             >
               <Text style={[styles.tabText, activeTab === tab && styles.tabTextActive]}>
-                {tab === 'topbuyers' ? 'Buyers' : tab.charAt(0).toUpperCase() + tab.slice(1)}
+                {tab === 'topbuyers' ? 'Buyers' : tab === 'search' ? '🔍 Search' : tab === 'smart' ? '🧠 Smart' : tab.charAt(0).toUpperCase() + tab.slice(1)}
               </Text>
             </TouchableOpacity>
           ))}
@@ -523,53 +526,62 @@ export default function ReportsScreen({ navigation }) {
       </View>
 
       <View style={{ flex: 1 }} {...panResponder.panHandlers}>
-        <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
-          {activeTab === 'dashboard' && (
-            <DashboardReport 
-              dashboardYear={dashboardYear} setDashboardYear={setDashboardYear}
-              selectedMonths={selectedMonths} setSelectedMonths={setSelectedMonths}
-              loadDashboardData={loadDashboardData} dashboardData={dashboardData}
-            />
+        <React.Suspense fallback={<ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 50 }} />}>
+          {activeTab === 'search' ? (
+            <SearchReport />
+          ) : (
+            <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+              {activeTab === 'dashboard' && (
+                <DashboardReport 
+                  dashboardYear={dashboardYear} setDashboardYear={setDashboardYear}
+                  selectedMonths={selectedMonths} setSelectedMonths={setSelectedMonths}
+                  loadDashboardData={loadDashboardData} dashboardData={dashboardData}
+                />
+              )}
+              {activeTab === 'smart' && (
+                <SmartInsightsReport />
+              )}
+              {activeTab === 'daily' && (
+                <DailyReport 
+                  dailyDate={dailyDate} setDailyDate={setDailyDate} 
+                  loadDailyReport={loadDailyReport} dailyData={dailyData} 
+                  dailyPriceGroupsData={dailyPriceGroupsData} toggleExpand={toggleExpand} 
+                  expandedBillId={expandedBillId} handleDeleteBill={handleDeleteBill} 
+                />
+              )}
+              {activeTab === 'monthly' && (
+                <MonthlyReport 
+                  monthlyYear={monthlyYear} setMonthlyYear={setMonthlyYear}
+                  monthlyMonth={monthlyMonth} setMonthlyMonth={setMonthlyMonth}
+                  loadMonthlyReport={loadMonthlyReport} monthlyData={monthlyData}
+                  monthlyChartData={monthlyChartData} priceGroupsData={priceGroupsData}
+                  toggleExpand={toggleExpand} expandedBillId={expandedBillId}
+                  handleDeleteBill={handleDeleteBill}
+                />
+              )}
+              {activeTab === 'topbuyers' && (
+                <TopBuyersReport 
+                  topBuyersLimit={topBuyersLimit} setTopBuyersLimit={setTopBuyersLimit}
+                  loadTopBuyers={loadTopBuyers} topBuyersData={topBuyersData}
+                />
+              )}
+              {activeTab === 'marketing' && (
+                <MarketingReport marketingData={marketingData} loadMarketingList={loadMarketingList} />
+              )}
+              {activeTab === 'settings' && (
+                <SettingsReport 
+                  upiList={upiList} newUpiLabel={newUpiLabel} setNewUpiLabel={setNewUpiLabel}
+                  newUpiValue={newUpiValue} setNewUpiValue={setNewUpiValue}
+                  handleAddUpi={handleAddUpi} handleSetDefaultUpi={handleSetDefaultUpi}
+                  handleDeleteUpi={handleDeleteUpi}
+                />
+              )}
+              {activeTab === 'feedback' && renderFeedbackList()}
+              {activeTab === 'analytics' && renderFeedbackAnalytics()}
+              {activeTab === 'birthdays' && renderFeedbackBirthdays()}
+            </ScrollView>
           )}
-          {activeTab === 'daily' && (
-            <DailyReport 
-              dailyDate={dailyDate} setDailyDate={setDailyDate} 
-              loadDailyReport={loadDailyReport} dailyData={dailyData} 
-              dailyPriceGroupsData={dailyPriceGroupsData} toggleExpand={toggleExpand} 
-              expandedBillId={expandedBillId} handleDeleteBill={handleDeleteBill} 
-            />
-          )}
-          {activeTab === 'monthly' && (
-            <MonthlyReport 
-              monthlyYear={monthlyYear} setMonthlyYear={setMonthlyYear}
-              monthlyMonth={monthlyMonth} setMonthlyMonth={setMonthlyMonth}
-              loadMonthlyReport={loadMonthlyReport} monthlyData={monthlyData}
-              monthlyChartData={monthlyChartData} priceGroupsData={priceGroupsData}
-              toggleExpand={toggleExpand} expandedBillId={expandedBillId}
-              handleDeleteBill={handleDeleteBill}
-            />
-          )}
-          {activeTab === 'topbuyers' && (
-            <TopBuyersReport 
-              topBuyersLimit={topBuyersLimit} setTopBuyersLimit={setTopBuyersLimit}
-              loadTopBuyers={loadTopBuyers} topBuyersData={topBuyersData}
-            />
-          )}
-          {activeTab === 'marketing' && (
-            <MarketingReport marketingData={marketingData} loadMarketingList={loadMarketingList} />
-          )}
-          {activeTab === 'settings' && (
-            <SettingsReport 
-              upiList={upiList} newUpiLabel={newUpiLabel} setNewUpiLabel={setNewUpiLabel}
-              newUpiValue={newUpiValue} setNewUpiValue={setNewUpiValue}
-              handleAddUpi={handleAddUpi} handleSetDefaultUpi={handleSetDefaultUpi}
-              handleDeleteUpi={handleDeleteUpi}
-            />
-          )}
-          {activeTab === 'feedback' && renderFeedbackList()}
-          {activeTab === 'analytics' && renderFeedbackAnalytics()}
-          {activeTab === 'birthdays' && renderFeedbackBirthdays()}
-        </ScrollView>
+        </React.Suspense>
       </View>
     </View>
   );

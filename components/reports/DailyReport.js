@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert, Linking } from 'react-
 import AppButton from '../AppButton';
 import AppInput from '../AppInput';
 import AppCard from '../AppCard';
+import BillItem from './BillItem';
+import { FlashList } from '@shopify/flash-list';
 import { COLORS } from '../../constants/theme';
 
 export default function DailyReport({ 
@@ -65,60 +67,28 @@ export default function DailyReport({
             </AppCard>
           )}
 
-          <AppCard>
-            <Text style={styles.label}>Bills ({dailyData.bills.length})</Text>
-            {dailyData.bills.map((bill, index) => (
-              <TouchableOpacity
-                key={index}
-                style={styles.billCard}
-                onPress={() => toggleExpand(bill.id)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.billHeader}>
-                  <View style={{flex: 1}}>
-                    <Text style={styles.billClient}>{bill.clientName}</Text>
-                    {bill.discount > 0 && (
-                      <Text style={styles.discountBadge}>🏷️ -{bill.discount.toFixed(0)} discount</Text>
-                    )}
-                  </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={styles.billAmount}>₹{bill.totalAmount.toFixed(2)}</Text>
-                    <TouchableOpacity
-                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                      onPress={() => handleDeleteBill(bill.id)}
-                      style={{ marginLeft: 10 }}
-                    >
-                      <Text style={{ color: COLORS.danger, fontSize: 18, fontWeight: 'bold' }}>×</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-                <Text style={styles.billDetails}>
-                  {bill.items.length} items • {bill.totalQuantity.toFixed(2)} units
-                </Text>
-                <Text style={styles.billTime}>
-                  {new Date(bill.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}
-                </Text>
-
-                {expandedBillId === bill.id && (
-                  <View style={styles.expandedDetails}>
-                    <View style={styles.divider} />
-                    {bill.mobileNumber ? (
-                      <TouchableOpacity style={styles.callRow} onPress={() => handleCall(bill.mobileNumber)}>
-                         <Text style={styles.callLabel}>📱 Mobile: {bill.mobileNumber}</Text>
-                         <Text style={styles.callIcon}>📞 Call</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                    <Text style={[styles.expandedHeader, { marginTop: 8 }]}>Item Details:</Text>
-                    {bill.items.map((item, i) => (
-                      <View key={i} style={styles.itemRow}>
-                        <Text style={styles.itemTextDetail}>{i + 1}. {item.quantity} {item.unit} x ₹{item.price}</Text>
-                        <Text style={styles.itemAmountDetail}>₹{item.amount.toFixed(2)}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </TouchableOpacity>
-            ))}
+          <AppCard style={{ padding: 0 }}>
+            <View style={{ padding: 16 }}>
+              <Text style={styles.label}>Bills ({dailyData.bills.length})</Text>
+            </View>
+            <View style={{ flex: 1, minHeight: 300, width: '100%', paddingHorizontal: 16 }}>
+              <FlashList
+                data={dailyData.bills}
+                estimatedItemSize={120}
+                keyExtractor={(item, index) => item.id ? item.id.toString() : index.toString()}
+                renderItem={({ item: bill }) => {
+                  const billWithExpanded = { ...bill, expanded: expandedBillId === bill.id };
+                  return (
+                    <BillItem
+                      bill={billWithExpanded}
+                      onPress={toggleExpand}
+                      onDelete={handleDeleteBill}
+                      onCall={handleCall}
+                    />
+                  );
+                }}
+              />
+            </View>
           </AppCard>
         </>
       )}
