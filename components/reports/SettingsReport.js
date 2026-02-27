@@ -4,7 +4,7 @@ import AppButton from '../AppButton';
 import AppInput from '../AppInput';
 import AppCard from '../AppCard';
 import { COLORS } from '../../constants/theme';
-import { saveAppSetting, getAppSetting } from '../../utils/database';
+import { saveAppSetting, getAppSetting, addWorker, getWorkers, deleteWorker, setDefaultWorker } from '../../utils/database';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { 
   triggerDailyReportNotification,
@@ -23,6 +23,10 @@ export default function SettingsReport({
   const [savedGroupLink, setSavedGroupLink] = useState('');
   const [savedGroupName, setSavedGroupName] = useState('');
   const [autoSaveContact, setAutoSaveContact] = useState('yes'); // "yes" or "no"
+
+  // ─── Worker Setting State ───
+  const [workerList, setWorkerList] = useState([]);
+  const [newWorkerName, setNewWorkerName] = useState('');
 
   // ─── Notification Setting State ───
   const [notificationTime, setNotificationTime] = useState(new Date());
@@ -48,6 +52,9 @@ export default function SettingsReport({
     setWaGroupLink(link);
     setWaGroupName(name);
     setAutoSaveContact(autoSave);
+
+    // Fetch Workers List
+    loadWorkerList();
 
     // Setup date objects for time pickers
     const setupTime = (str, fallbackH, fallbackM) => {
@@ -159,6 +166,38 @@ export default function SettingsReport({
     }
   };
 
+  const loadWorkerList = async () => {
+    const res = await getWorkers();
+    if (res.success) setWorkerList(res.workers);
+  };
+
+  const handleAddWorker = async () => {
+    if (!newWorkerName.trim()) return Alert.alert('Error', 'Please enter a worker name');
+    const res = await addWorker(newWorkerName.trim());
+    if (res.success) {
+      setNewWorkerName('');
+      loadWorkerList();
+      Alert.alert('Success', 'Worker added');
+    } else Alert.alert('Error', res.error);
+  };
+
+  const handleDeleteWorker = async (id) => {
+    Alert.alert('Delete Worker', 'Are you sure?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => {
+          const res = await deleteWorker(id);
+          if (res.success) {
+            loadWorkerList();
+          } else Alert.alert('Error', res.error);
+      }}
+    ]);
+  };
+
+  const handleSetDefaultWorker = async (id) => {
+    const res = await setDefaultWorker(id);
+    if (res.success) loadWorkerList();
+  };
+
   return (
     <View style={{ paddingHorizontal: 16 }}>
       <Text style={styles.sectionTitle}>Shop Settings</Text>
@@ -249,6 +288,58 @@ export default function SettingsReport({
             />
           ) : null}
         </View>
+      </AppCard>
+
+      {/* ─── Worker / Bhai Performance Setting ─── */}
+      <AppCard>
+        <Text style={styles.label}>🧑‍💼 Manage Workers</Text>
+        <Text style={styles.hint}>
+          Aap multi-workers add kar sakte hain. Jis device par jo default set hoga, usi name se bill mein save ho jayega. (e.g. Vivek, Bhai, Papa).
+        </Text>
+        
+        <AppInput
+          placeholder="New Worker Name"
+          value={newWorkerName}
+          onChangeText={setNewWorkerName}
+          style={{ marginTop: 8 }}
+        />
+        <AppButton title="Add Worker" onPress={handleAddWorker} style={{ marginTop: 8 }} />
+
+        <View style={styles.divider} />
+        <Text style={[styles.label, { fontSize: 14 }]}>Available Workers:</Text>
+        
+        {workerList.length === 0 ? (
+          <Text style={{ color: COLORS.textLight, fontStyle: 'italic' }}>No workers added.</Text>
+        ) : (
+          workerList.map((item) => (
+             <View key={item.id} style={styles.upiRow}>
+                <View style={{ flex: 1 }}>
+                   <Text style={{ fontWeight: 'bold', color: COLORS.text }}>
+                      {item.name} 
+                      {item.isDefault ? <Text style={{ color: COLORS.success }}> (Default Worker)</Text> : null}
+                   </Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {!item.isDefault && (
+                    <AppButton 
+                      title="Set Default" 
+                      variant="outline" 
+                      onPress={() => handleSetDefaultWorker(item.id)} 
+                      style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }}
+                      textStyle={{ fontSize: 10 }}
+                    />
+                  )}
+                  <AppButton 
+                    title="Delete" 
+                    variant="danger" 
+                    onPress={() => handleDeleteWorker(item.id)}
+                    style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }}
+                    textStyle={{ fontSize: 10 }}
+                  />
+                </View>
+             </View>
+          ))
+        )}
       </AppCard>
 
       {/* ─── Auto-Save Contact Toggle ─── */}

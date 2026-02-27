@@ -40,6 +40,23 @@ export const initDatabase = async () => {
       }
     }
 
+    // Add workerName if missing
+    if (!columns.includes('workerName')) {
+      try {
+        await db.execAsync('ALTER TABLE bills ADD COLUMN workerName TEXT DEFAULT "";');
+        console.log('Column workerName added to bills');
+      } catch (e) {
+        console.log('workerName column error:', e);
+      }
+    }
+
+    // Default existing bills to 'Vivek'
+    try {
+      await db.execAsync(`UPDATE bills SET workerName = 'Vivek' WHERE workerName IS NULL OR workerName = ''`);
+    } catch (e) {
+      console.log('workerName update error:', e);
+    }
+
     // 2. Add mobileNumber if missing
     if (!columns.includes('mobileNumber')) {
       try {
@@ -142,6 +159,44 @@ export const initDatabase = async () => {
       );
     `);
 
+    // 6. Create Workers table
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS workers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        isDefault INTEGER DEFAULT 0,
+        firebaseId TEXT,
+        isSynced INTEGER DEFAULT 0
+      );
+    `);
+
+    // Upgrade Workers: Add sync cols if missing
+    try {
+      const workerInfo = await db.getAllAsync('PRAGMA table_info(workers);');
+      const wCols = workerInfo.map(c => c.name);
+      if (!wCols.includes('firebaseId')) {
+         await db.execAsync('ALTER TABLE workers ADD COLUMN firebaseId TEXT;');
+         await db.execAsync('ALTER TABLE workers ADD COLUMN isSynced INTEGER DEFAULT 0;');
+      }
+    } catch (e) { console.log('Worker upgrade error:', e); }
+
+    // Seed default worker array if first time
+    try {
+       const existingWorkers = await db.getAllAsync('SELECT * FROM workers');
+       if (existingWorkers.length === 0) {
+         await db.runAsync('INSERT INTO workers (name, isDefault) VALUES (?, ?)', ['Vivek', 1]);
+         console.log('Seeded default worker: Vivek');
+       }
+    } catch(e) {}
+    
+    // Legacy app_settings seed (we'll still keep the key just in case)
+    try {
+      const existingWorkerSetting = await db.getFirstAsync('SELECT value FROM app_settings WHERE key = ?', ['default_worker']);
+      if (!existingWorkerSetting || !existingWorkerSetting.value) {
+        await db.runAsync('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)', ['default_worker', 'Vivek']);
+      }
+    } catch (e) {}
+
     console.log('Database Initialized');
   } catch (error) {
     console.error('Database Init Error:', error);
@@ -242,11 +297,76 @@ export const setDefaultUpiId = async (id) => {
 };
 
 // ==========================================
+// Worker Management
+// ==========================================
+export const addWorker = async (name) => {
+  try {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS workers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        isDefault INTEGER DEFAULT 0,
+        firebaseId TEXT,
+        isSynced INTEGER DEFAULT 0
+      );
+    `);
+
+    const existing = await db.getAllAsync('SELECT * FROM workers');
+    const isDefault = existing.length === 0 ? 1 : 0;
+    
+    await db.runAsync('INSERT INTO workers (name, isDefault) VALUES (?, ?)', [name.trim(), isDefault]);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+export const getWorkers = async () => {
+  try {
+    const workers = await db.getAllAsync('SELECT * FROM workers ORDER BY isDefault DESC, id DESC');
+    return { success: true, workers };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+export const deleteWorker = async (id) => {
+  try {
+    const numericId = Number(id);
+    const worker = await db.getFirstAsync('SELECT * FROM workers WHERE id = ?', [numericId]);
+    await db.runAsync('DELETE FROM workers WHERE id = ?', [numericId]);
+    return { success: true, firebaseId: worker?.firebaseId };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+export const setDefaultWorker = async (id) => {
+  try {
+    const numericId = Number(id);
+    await db.runAsync('UPDATE workers SET isDefault = 0');
+    await db.runAsync('UPDATE workers SET isDefault = 1 WHERE id = ?', [numericId]);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+export const updateWorkerSyncStatus = async (localId, firebaseId) => {
+  try {
+    await db.runAsync('UPDATE workers SET firebaseId = ?, isSynced = 1 WHERE id = ?', [firebaseId, localId]);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// ==========================================
 // 1. Save Bill (Instead of POST /api/bills)
 // ==========================================
 export const saveBill = async (billData) => {
   try {
-    const { clientName, items, totalQuantity, totalAmount, date, mobileNumber, discount = 0 } = billData;
+    const { clientName, items, totalQuantity, totalAmount, date, mobileNumber, discount = 0, workerName = '' } = billData;
     const itemsJson = JSON.stringify(items);
     
     // Using current date ISO string if not provided
@@ -257,8 +377,8 @@ export const saveBill = async (billData) => {
 
     try {
       await db.runAsync(
-        'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount]
+        'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount, workerName) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount, workerName]
       );
     } catch (insertError) {
       // Self-healing: If column missing error, add it and retry
@@ -272,9 +392,12 @@ export const saveBill = async (billData) => {
         if (insertError.message.includes('uuid')) {
           await db.execAsync('ALTER TABLE bills ADD COLUMN uuid TEXT;');
         }
+        if (insertError.message.includes('workerName')) {
+          await db.execAsync('ALTER TABLE bills ADD COLUMN workerName TEXT DEFAULT "";');
+        }
         await db.runAsync(
-          'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount]
+          'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount, workerName) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount, workerName]
         );
       } else {
         throw insertError;
@@ -809,6 +932,21 @@ export const getDashboardData = async (year, selectedMonths) => {
        else ticketDist.whale++;
     });
 
+    // F. Worker Performance
+    const workerMap = {};
+    bills.forEach(b => {
+      const wName = b.workerName || 'Unknown';
+      if (!workerMap[wName]) workerMap[wName] = { sales: 0, count: 0 };
+      workerMap[wName].sales += b.totalAmount;
+      workerMap[wName].count += 1;
+    });
+
+    const workerPerformance = Object.entries(workerMap).map(([name, data]) => ({
+      name,
+      sales: data.sales,
+      count: data.count
+    })).sort((a, b) => b.sales - a.sales);
+
     // F. Existing Trend & Price Data
     const dailyMap = {};
     bills.forEach(b => {
@@ -916,6 +1054,7 @@ export const getDashboardData = async (year, selectedMonths) => {
         trendData,
         dayWiseData,
         pricePerformance,
+        workerPerformance,
         loyalty: { new: newCustomers, returning: returningCustomers },
         forecast
       }

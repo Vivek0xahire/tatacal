@@ -2,12 +2,14 @@ import { db, collection, getDocs, addDoc, doc, deleteDoc, updateDoc } from './fi
 import { 
   getAllBills, saveBill, updateBillSyncStatus, 
   getPreOrders, savePreOrder, updatePreOrderSyncStatus,
-  getUpiIds, addUpiId, updateUpiSyncStatus
+  getUpiIds, addUpiId, updateUpiSyncStatus,
+  getWorkers, addWorker, updateWorkerSyncStatus
 } from './database';
 
 const BILLS_COLLECTION = 'user_bills';
 const PREORDERS_COLLECTION = 'user_preorders';
 const UPI_COLLECTION = 'user_upi_ids';
+const WORKERS_COLLECTION = 'user_workers';
 
 export const syncData = async () => {
   const status = { bills: 0, preorders: 0, upi: 0, errors: [] };
@@ -50,6 +52,22 @@ export const syncData = async () => {
         },
         updateUpiSyncStatus,
         (count) => status.upi = count
+    );
+
+    // 4. Sync Workers
+    await syncCollection(
+        WORKERS_COLLECTION, 
+        async () => {
+            const res = await getWorkers();
+            return { success: res.success, items: res.workers };
+        },
+        (res) => res.items,
+        async (data) => {
+            // Note: Data downloaded from Firebase should preserve its fields
+            return await addWorker(data.name); 
+        },
+        updateWorkerSyncStatus,
+        (count) => status.workers = count
     );
 
     return { success: true, status };
@@ -100,6 +118,8 @@ async function syncCollection(collName, fetchLocal, extractItems, saveLocal, upd
           );
         } else if (collName === UPI_COLLECTION) {
           existsRemote = remoteItems.find(r => r.value === local.value);
+        } else if (collName === WORKERS_COLLECTION) {
+          existsRemote = remoteItems.find(r => r.name === local.name);
         }
       }
 
@@ -148,6 +168,8 @@ async function syncCollection(collName, fetchLocal, extractItems, saveLocal, upd
           );
         } else if (collName === UPI_COLLECTION) {
           existsLocal = localItems.find(l => l.value === remote.value);
+        } else if (collName === WORKERS_COLLECTION) {
+          existsLocal = localItems.find(l => l.name === remote.name);
         }
       }
 
@@ -173,7 +195,9 @@ async function syncCollection(collName, fetchLocal, extractItems, saveLocal, upd
 export const deleteRemoteItem = async (collName, firebaseId) => {
   if (!firebaseId) return { success: true };
   try {
-    const coll = collName === 'bills' ? BILLS_COLLECTION : (collName === 'preorders' ? PREORDERS_COLLECTION : UPI_COLLECTION);
+    const coll = collName === 'bills' ? BILLS_COLLECTION : 
+                 collName === 'preorders' ? PREORDERS_COLLECTION : 
+                 collName === 'workers' ? WORKERS_COLLECTION : UPI_COLLECTION;
     await deleteDoc(doc(db, coll, firebaseId));
     return { success: true };
   } catch (e) {

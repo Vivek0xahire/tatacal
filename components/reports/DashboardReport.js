@@ -200,7 +200,7 @@ export default function DashboardReport({
         )}
 
         {/* 4. Sales Trend Chart */}
-        <AppCard style={styles.card}>
+        <AppCard style={[styles.card, { marginHorizontal: 16 }]}>
            <Text style={styles.cardTitle}>📈 Sales Trend (Daily)</Text>
            {trendValues.length > 1 ? (
              <LineChart
@@ -289,8 +289,38 @@ export default function DashboardReport({
            </AppCard>
         </View>
 
+        {/* Worker/Bhai Performance */}
+        {dashboardData.workerPerformance && dashboardData.workerPerformance.length > 0 && (
+          <AppCard style={[styles.card, { marginHorizontal: 16 }]}>
+              <Text style={styles.cardTitle}>🧑‍💼 Worker Performance</Text>
+              <View style={styles.tableHead}>
+                 <Text style={[styles.th, {flex: 1.5}]}>Name</Text>
+                 <Text style={[styles.th, {flex: 1, textAlign: 'center'}]}>Bills</Text>
+                 <Text style={[styles.th, {flex: 1.5, textAlign: 'right'}]}>Sales</Text>
+              </View>
+              
+              {dashboardData.workerPerformance.map((worker, i) => {
+                 const maxSales = dashboardData.workerPerformance[0].sales;
+                 const widthPercent = maxSales > 0 ? (worker.sales / maxSales) * 100 : 0;
+                 
+                 return (
+                   <View key={i} style={styles.tableRow}>
+                      <View style={{flex: 1.5}}>
+                         <Text style={{fontWeight: '700', color: COLORS.text}}>{worker.name || 'Unknown'}</Text>
+                      </View>
+                      <Text style={[styles.td, {flex: 1, textAlign: 'center'}]}>{worker.count}</Text>
+                      <View style={{flex: 1.5, alignItems: 'flex-end'}}>
+                         <Text style={{fontWeight: 'bold', color: COLORS.success}}>₹{(worker.sales).toFixed(2)}</Text>
+                         <View style={{width: `${widthPercent}%`, height: 4, backgroundColor: COLORS.success, borderRadius: 2, marginTop: 4}}/>
+                      </View>
+                   </View>
+                 )
+              })}
+          </AppCard>
+        )}
+
         {/* 7. Product Strategy Table */}
-        <AppCard style={styles.card}>
+        <AppCard style={[styles.card, { marginHorizontal: 16 }]}>
             <Text style={styles.cardTitle}>💎 Top Products (by Revenue)</Text>
             <View style={styles.tableHead}>
                <Text style={[styles.th, {flex:1}]}>Price Point</Text>

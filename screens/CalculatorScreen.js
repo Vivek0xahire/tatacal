@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { FlashList } from '@shopify/flash-list';
 import ClientDetailsCard from '../components/calculator/ClientDetailsCard';
 import QuickEntryCard from '../components/calculator/QuickEntryCard';
@@ -26,7 +27,7 @@ import * as Haptics from 'expo-haptics';
 import QRCode from 'react-native-qrcode-svg';
 import * as Speech from 'expo-speech';
 import * as Contacts from 'expo-contacts';
-import { saveBill, initDatabase, getUpiIds, getAppSetting } from '../utils/database';
+import { saveBill, initDatabase, getUpiIds, getWorkers } from '../utils/database';
 import { syncData } from '../utils/sync';
 import { printThermalReceipt } from '../utils/printer';
 
@@ -50,6 +51,7 @@ export default function CalculatorScreen({ navigation }) {
   const [totalAmount, setTotalAmount] = useState(0);
   const [finalAmount, setFinalAmount] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [workerName, setWorkerName] = useState('');
 
   // Contact Picker State
   const [showContactModal, setShowContactModal] = useState(false);
@@ -82,7 +84,6 @@ export default function CalculatorScreen({ navigation }) {
   useEffect(() => {
     initDatabase();
     syncData();
-    loadUpiConfig();
   }, []);
 
   useEffect(() => {
@@ -96,14 +97,28 @@ export default function CalculatorScreen({ navigation }) {
     setTotalAmount(amt);
   }, [items]);
 
-  const loadUpiConfig = async () => {
+  const loadConfig = async () => {
+    // Load UPI
     const res = await getUpiIds();
     if (res.success && res.ids.length > 0) {
       setAvailableUpiIds(res.ids);
       const def = res.ids.find(i => i.isDefault) || res.ids[0];
       setShopUpiId(def.value);
     }
+    
+    // Load default worker
+    const workerRes = await getWorkers();
+    if (workerRes.success && workerRes.workers.length > 0) {
+      const defWorker = workerRes.workers.find(w => w.isDefault) || workerRes.workers[0];
+      setWorkerName(defWorker.name);
+    }
   };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadConfig();
+    }, [])
+  );
 
   const addItem = useCallback((newItem) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -270,7 +285,8 @@ export default function CalculatorScreen({ navigation }) {
         totalAmount: finalVal, 
         discount: discount,
         date: new Date().toISOString(),
-        mobileNumber: currentBill.mobile
+        mobileNumber: currentBill.mobile,
+        workerName: workerName
       });
 
       if (result.success) {
@@ -311,13 +327,13 @@ export default function CalculatorScreen({ navigation }) {
                 {
                   text: 'Baad mein',
                   style: 'cancel',
-                  onPress: () => clientNameRef.current?.focus()
+                  onPress: () => clientDetailsRef.current?.focusClientName()
                 },
                 {
                   text: '📲 Invite Bheje',
                   onPress: async () => {
                     await addToWhatsAppGroup(currentBill.mobile, groupLink);
-                    clientNameRef.current?.focus();
+                    clientDetailsRef.current?.focusClientName();
                   }
                 }
               ]
@@ -330,12 +346,12 @@ export default function CalculatorScreen({ navigation }) {
                 ? `📱 ${currentBill.clientName} ka contact phone me save ho gaya.`
                 : 'Bill successfully saved!'
             );
-            clientNameRef.current?.focus();
+            clientDetailsRef.current?.focusClientName();
           }
         } else {
           // No mobile number entered
           Alert.alert('✅ Bill Saved!', 'Bill successfully saved!');
-          clientNameRef.current?.focus();
+          clientDetailsRef.current?.focusClientName();
         }
       } else {
         throw new Error(result.error);
