@@ -9,8 +9,9 @@ import { COLORS } from '../../constants/theme';
 
 export default function DailyReport({ 
   dailyDate, setDailyDate, loadDailyReport, dailyData, dailyPriceGroupsData,
-  toggleExpand, expandedBillId, handleDeleteBill 
+  toggleExpand, expandedBillId, handleDeleteBill, hideFinancials
 }) {
+  const renderVal = (v, decimals = 0) => hideFinancials === 'yes' ? '***' : v.toFixed(decimals);
   
   const handleCall = (mobile) => {
     if (mobile) Linking.openURL(`tel:${mobile}`);
@@ -33,7 +34,7 @@ export default function DailyReport({
           <View style={styles.statsGrid}>
             <View style={styles.statCard}>
               <Text style={styles.statLabel}>Total Sales</Text>
-              <Text style={styles.statValue}>₹{dailyData.summary.totalSales.toFixed(2)}</Text>
+              <Text style={styles.statValue}>₹{renderVal(dailyData.summary.totalSales, 2)}</Text>
             </View>
             <View style={styles.statCard}>
               <Text style={styles.statLabel}>Total Qty</Text>
@@ -45,7 +46,7 @@ export default function DailyReport({
             </View>
             <View style={styles.statCard}>
               <Text style={styles.statLabel}>Discount</Text>
-              <Text style={[styles.statValue, {color: '#ef4444'}]}>₹{(dailyData.summary.totalDiscount || 0).toFixed(0)}</Text>
+              <Text style={[styles.statValue, {color: '#ef4444'}]}>₹{renderVal(dailyData.summary.totalDiscount || 0)}</Text>
             </View>
           </View>
 
@@ -55,12 +56,12 @@ export default function DailyReport({
               {dailyPriceGroupsData.map((group, index) => (
                 <View key={index} style={styles.priceGroupRow}>
                   <View style={styles.priceBadge}>
-                    <Text style={styles.priceText}>₹{group.price}</Text>
+                    <Text style={styles.priceText}>₹{renderVal(group.price)}</Text>
                     <Text style={styles.priceUnitPer}>/{group.unit}</Text>
                   </View>
                   <View style={styles.priceDetails}>
                     <Text style={styles.priceStats}>{group.totalQuantity.toFixed(2)} {group.unit}s</Text>
-                    <Text style={styles.priceSales}>₹{group.totalSales.toFixed(0)}</Text>
+                    <Text style={styles.priceSales}>₹{renderVal(group.totalSales)}</Text>
                   </View>
                 </View>
               ))}
@@ -84,6 +85,7 @@ export default function DailyReport({
                       onPress={toggleExpand}
                       onDelete={handleDeleteBill}
                       onCall={handleCall}
+                      hideFinancials={hideFinancials}
                     />
                   );
                 }}

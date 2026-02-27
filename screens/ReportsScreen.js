@@ -17,7 +17,7 @@ import DashboardReport from '../components/reports/DashboardReport';
 import { 
   getDailyReport, getMonthlyReport, getTopBuyers, deleteBill, 
   getDailySalesForMonth, getCustomersWithMobile, getTopSellingPrices, getTopSellingPricesForDate,
-  addUpiId, getUpiIds, deleteUpiId, setDefaultUpiId, getDashboardData 
+  addUpiId, getUpiIds, deleteUpiId, setDefaultUpiId, getDashboardData, getAppSetting 
 } from '../utils/database';
 import { syncData, deleteRemoteItem } from '../utils/sync';
 import { COLORS } from '../constants/theme';
@@ -74,6 +74,7 @@ export default function ReportsScreen({ navigation }) {
   const [dashboardYear, setDashboardYear] = useState(new Date().getFullYear().toString());
   const [selectedMonths, setSelectedMonths] = useState([]);
   const [dashboardData, setDashboardData] = useState(null);
+  const [hideFinancials, setHideFinancials] = useState('no');
 
   // ... (Other Data State) ...
   const [dailyData, setDailyData] = useState(null);
@@ -101,9 +102,13 @@ export default function ReportsScreen({ navigation }) {
   }, [activeTab]);
 
   const loadDashboardData = async () => {
-    const res = await getDashboardData(dashboardYear, selectedMonths);
-    if (res.success) setDashboardData(res.data);
-    else Alert.alert('Error', res.error);
+    try {
+      const hideFin = await getAppSetting('hide_financials', 'no');
+      setHideFinancials(hideFin);
+      const data = await getDashboardData(dashboardYear, selectedMonths);
+      if (data.success) setDashboardData(data.data);
+      else Alert.alert('Error', data.error);
+    } catch (error) {Alert.alert('Error', error.message || 'Failed to load dashboard data');}
   };
 
   // ... (rest of functions) ...
@@ -536,6 +541,7 @@ export default function ReportsScreen({ navigation }) {
                   dashboardYear={dashboardYear} setDashboardYear={setDashboardYear}
                   selectedMonths={selectedMonths} setSelectedMonths={setSelectedMonths}
                   loadDashboardData={loadDashboardData} dashboardData={dashboardData}
+                  hideFinancials={hideFinancials}
                 />
               )}
               {activeTab === 'smart' && (
@@ -547,6 +553,7 @@ export default function ReportsScreen({ navigation }) {
                   loadDailyReport={loadDailyReport} dailyData={dailyData} 
                   dailyPriceGroupsData={dailyPriceGroupsData} toggleExpand={toggleExpand} 
                   expandedBillId={expandedBillId} handleDeleteBill={handleDeleteBill} 
+                  hideFinancials={hideFinancials}
                 />
               )}
               {activeTab === 'monthly' && (
@@ -557,12 +564,14 @@ export default function ReportsScreen({ navigation }) {
                   monthlyChartData={monthlyChartData} priceGroupsData={priceGroupsData}
                   toggleExpand={toggleExpand} expandedBillId={expandedBillId}
                   handleDeleteBill={handleDeleteBill}
+                  hideFinancials={hideFinancials}
                 />
               )}
               {activeTab === 'topbuyers' && (
                 <TopBuyersReport 
                   topBuyersLimit={topBuyersLimit} setTopBuyersLimit={setTopBuyersLimit}
                   loadTopBuyers={loadTopBuyers} topBuyersData={topBuyersData}
+                  hideFinancials={hideFinancials}
                 />
               )}
               {activeTab === 'marketing' && (

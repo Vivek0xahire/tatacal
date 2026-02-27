@@ -12,7 +12,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export default function DashboardReport({ 
   dashboardYear, setDashboardYear, 
   selectedMonths, setSelectedMonths,
-  loadDashboardData, dashboardData 
+  loadDashboardData, dashboardData,
+  hideFinancials
 }) {
   
   const toggleMonth = (index) => {
@@ -81,6 +82,13 @@ export default function DashboardReport({
 
   const forecast = dashboardData?.forecast;
 
+  const renderValue = (val, prefix = '₹', isK = false) => {
+    if (hideFinancials === 'yes') {
+      return `${prefix}****`;
+    }
+    return `${prefix}${isK ? val + 'k' : val}`;
+  };
+
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       
@@ -125,7 +133,7 @@ export default function DashboardReport({
            <LinearGradient colors={['#3b82f6', '#2563eb']} style={styles.heroCard} start={[0,0]} end={[1,1]}>
               <View>
                  <Text style={styles.heroLabel}>Total Revenue</Text>
-                 <Text style={styles.heroValue}>₹{(dashboardData.period.totalSales/1000).toFixed(1)}k</Text>
+                 <Text style={styles.heroValue}>{renderValue((dashboardData.period.totalSales/1000).toFixed(1), '₹', true)}</Text>
                  {dashboardData.period.prevTotal > 0 && (
                    <View style={[styles.badge, {backgroundColor: isUp ? 'rgba(255,255,255,0.2)' : 'rgba(239, 68, 68, 0.3)'}]}>
                       <Text style={{color:'white', fontWeight:'bold', fontSize:10}}>
@@ -142,7 +150,7 @@ export default function DashboardReport({
              <LinearGradient colors={['#f59e0b', '#d97706']} style={styles.heroCard} start={[0,0]} end={[1,1]}>
                 <View>
                    <Text style={styles.heroLabel}>Target of Month</Text>
-                   <Text style={styles.heroValue}>₹{(forecast/1000).toFixed(1)}k</Text>
+                   <Text style={styles.heroValue}>{renderValue((forecast/1000).toFixed(1), '₹', true)}</Text>
                    <Text style={styles.heroSub}>Predicted Closing</Text>
                 </View>
                 <View style={styles.iconCircle}><Text style={{fontSize:20}}>🎯</Text></View>
@@ -151,7 +159,7 @@ export default function DashboardReport({
              <LinearGradient colors={['#10b981', '#059669']} style={styles.heroCard} start={[0,0]} end={[1,1]}>
                 <View>
                    <Text style={styles.heroLabel}>Avg Order Value</Text>
-                   <Text style={styles.heroValue}>₹{dashboardData.period.aov.toFixed(0)}</Text>
+                   <Text style={styles.heroValue}>{renderValue(dashboardData.period.aov.toFixed(0))}</Text>
                    <Text style={styles.heroSub}>Per Customer</Text>
                 </View>
                 <View style={styles.iconCircle}><Text style={{fontSize:20}}>🛒</Text></View>
@@ -162,7 +170,7 @@ export default function DashboardReport({
            <LinearGradient colors={['#ef4444', '#b91c1c']} style={styles.heroCard} start={[0,0]} end={[1,1]}>
               <View>
                  <Text style={styles.heroLabel}>Total Discounts</Text>
-                 <Text style={styles.heroValue}>₹{dashboardData.period.totalDiscount?.toFixed(0) || '0'}</Text>
+                 <Text style={styles.heroValue}>{renderValue(dashboardData.period.totalDiscount?.toFixed(0) || '0')}</Text>
                  <Text style={styles.heroSub}>Negotiated</Text>
               </View>
               <View style={styles.iconCircle}><Text style={{fontSize:20}}>🏷️</Text></View>
@@ -216,6 +224,7 @@ export default function DashboardReport({
                fromZero
                yAxisLabel="₹"
                yAxisSuffix=""
+               formatYLabel={(val) => hideFinancials === 'yes' ? '***' : val}
              />
            ) : <Text style={styles.noData}>Need more data for trend</Text>}
         </AppCard>
@@ -310,7 +319,7 @@ export default function DashboardReport({
                       </View>
                       <Text style={[styles.td, {flex: 1, textAlign: 'center'}]}>{worker.count}</Text>
                       <View style={{flex: 1.5, alignItems: 'flex-end'}}>
-                         <Text style={{fontWeight: 'bold', color: COLORS.success}}>₹{(worker.sales).toFixed(2)}</Text>
+                         <Text style={{fontWeight: 'bold', color: COLORS.success}}>{renderValue(worker.sales.toFixed(2))}</Text>
                          <View style={{width: `${widthPercent}%`, height: 4, backgroundColor: COLORS.success, borderRadius: 2, marginTop: 4}}/>
                       </View>
                    </View>
@@ -334,11 +343,11 @@ export default function DashboardReport({
                return (
                  <View key={i} style={styles.tableRow}>
                     <View style={{flex:1}}>
-                       <Text style={styles.tdPrice}>₹{item.price}</Text>
+                       <Text style={styles.tdPrice}>{renderValue(item.price)}</Text>
                        <View style={{width: `${widthPercent}%`, height:4, backgroundColor:COLORS.primary, borderRadius:2, marginTop:4}}/>
                     </View>
                     <Text style={[styles.td, {flex:1, textAlign:'center'}]}>{Math.round(item.qty)}</Text>
-                    <Text style={[styles.td, {flex:1, textAlign:'right', fontWeight:'bold'}]}>₹{item.revenue.toFixed(0)}</Text>
+                    <Text style={[styles.td, {flex:1, textAlign:'right', fontWeight:'bold'}]}>{renderValue(item.revenue.toFixed(0))}</Text>
                  </View>
                )
             })}

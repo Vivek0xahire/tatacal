@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Linking } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Linking, LayoutAnimation, UIManager, Platform } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import AppButton from '../AppButton';
 import AppInput from '../AppInput';
 import AppCard from '../AppCard';
@@ -13,6 +17,212 @@ import {
   triggerMiddayNotification
 } from '../../utils/notifications';
 
+// --- Memoized Micro Components --
+
+const WhatsAppSettingsGroup = React.memo(({
+  savedGroupLink, savedGroupName, waGroupName, setWaGroupName, waGroupLink, setWaGroupLink,
+  handleSaveGroupSetting, handleClearGroup, testGroupLink
+}) => (
+  <View style={{ paddingTop: 16 }}>
+    <Text style={styles.hint}>
+      Jab bhi aap bill save karoge aur client ka mobile number hoga, toh client ko
+      automatically is WhatsApp group me add kiya jayega.
+    </Text>
+
+    {savedGroupLink ? (
+      <View style={styles.savedGroupBox}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.savedGroupName}>👥 {savedGroupName || 'My Group'}</Text>
+          <Text style={styles.savedGroupLink} numberOfLines={1}>{savedGroupLink}</Text>
+        </View>
+        <TouchableOpacity onPress={testGroupLink} style={styles.testBtn}>
+          <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 12 }}>Test</Text>
+        </TouchableOpacity>
+      </View>
+    ) : null}
+
+    <AppInput
+      placeholder="Group Name (e.g. New Customers, VIP)"
+      value={waGroupName}
+      onChangeText={setWaGroupName}
+      style={{ marginTop: 8 }}
+    />
+    <AppInput
+      placeholder="WhatsApp Group Invite Link"
+      value={waGroupLink}
+      onChangeText={setWaGroupLink}
+      style={{ marginTop: 4 }}
+    />
+
+    <View style={styles.instructionBox}>
+      <Text style={styles.instructionTitle}>📌 Group link kaise banaye?</Text>
+      <Text style={styles.instructionText}>
+        1. Pehle apna WhatsApp group kholein (Aap Admin hone chahiye){'\n'}
+        2. Group ke naam pe tap karein (Group Info){'\n'}
+        3. Thoda niche scroll karein aur <Text style={{fontWeight:'bold'}}>"Invite via link"</Text> dabayein{'\n'}
+        4. <Text style={{fontWeight:'bold'}}>"Copy link"</Text> dabayein{'\n'}
+        5. Waapas aakar upar box mein paste ('Paste') karein!
+      </Text>
+      <AppButton 
+        title="Open WhatsApp" 
+        variant="outline"
+        style={{ marginTop: 10, backgroundColor: '#fff', borderColor: '#bfdbfe' }}
+        textStyle={{ color: COLORS.primary }}
+        onPress={() => { Linking.openURL('whatsapp://app').catch(() => Alert.alert('Error', 'WhatsApp app nahi mili.')); }}
+      />
+    </View>
+
+    <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+      <AppButton title="💾 Save Group" variant="primary" onPress={handleSaveGroupSetting} style={{ flex: 2 }} />
+      {savedGroupLink ? (
+        <AppButton 
+          title="Remove" variant="danger" onPress={handleClearGroup} 
+          style={{ flex: 1, backgroundColor: '#fee2e2', borderColor: '#fee2e2' }} 
+          textStyle={{ color: '#ef4444', fontSize: 12 }} 
+        />
+      ) : null}
+    </View>
+  </View>
+));
+
+const ManageWorkersGroup = React.memo(({
+  newWorkerName, setNewWorkerName, handleAddWorker, workerList, 
+  handleSetDefaultWorker, handleDeleteWorker
+}) => (
+  <View style={{ paddingTop: 16 }}>
+    <AppInput
+      placeholder="New Worker Name"
+      value={newWorkerName}
+      onChangeText={setNewWorkerName}
+      style={{ marginTop: 8 }}
+    />
+    <AppButton title="Add Worker" onPress={handleAddWorker} style={{ marginTop: 8 }} />
+
+    <View style={styles.divider} />
+    <Text style={[styles.label, { fontSize: 14 }]}>Available Workers:</Text>
+    
+    {workerList.length === 0 ? (
+      <Text style={{ color: COLORS.textLight, fontStyle: 'italic' }}>No workers added.</Text>
+    ) : (
+      workerList.map((item) => (
+         <View key={item.id} style={styles.upiRow}>
+            <View style={{ flex: 1 }}>
+               <Text style={{ fontWeight: 'bold', color: COLORS.text }}>
+                  {item.name} 
+                  {item.isDefault ? <Text style={{ color: COLORS.success }}> (Default Worker)</Text> : null}
+               </Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {!item.isDefault && (
+                <AppButton title="Set Default" variant="outline" onPress={() => handleSetDefaultWorker(item.id)} style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }} textStyle={{ fontSize: 10 }} />
+              )}
+              <AppButton title="Delete" variant="danger" onPress={() => handleDeleteWorker(item.id)} style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }} textStyle={{ fontSize: 10 }} />
+            </View>
+         </View>
+      ))
+    )}
+  </View>
+));
+
+const AutoSaveToggleGroup = React.memo(({ autoSaveContact, handleToggleAutoSave }) => (
+  <View style={{ paddingTop: 16 }}>
+    <Text style={styles.hint}>
+      Bill save hone par client ka number automatically phone contacts me save ho?
+    </Text>
+    <View style={styles.toggleRow}>
+      <TouchableOpacity
+        style={[styles.toggleBtn, autoSaveContact === 'yes' && styles.toggleBtnActive]}
+        onPress={() => handleToggleAutoSave('yes')}
+      >
+        <Text style={[styles.toggleText, autoSaveContact === 'yes' && styles.toggleTextActive]}>
+          ✅ Haan (Auto Save)
+        </Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={[styles.toggleBtn, autoSaveContact === 'no' && styles.toggleBtnDanger]}
+        onPress={() => handleToggleAutoSave('no')}
+      >
+        <Text style={[styles.toggleText, autoSaveContact === 'no' && styles.toggleTextDanger]}>
+          ❌ Nahi (Skip)
+        </Text>
+      </TouchableOpacity>
+    </View>
+    {autoSaveContact === 'yes' && (
+      <Text style={[styles.hint, { color: COLORS.success, marginTop: 6 }]}>
+        ✓ Client ka number bill save hote hi phone contacts me save hoga (permission maangi jayegi)
+      </Text>
+    )}
+  </View>
+));
+
+const PrivacyToggleGroup = React.memo(({ hideFinancials, handleToggleHideFinancials }) => (
+  <View style={{ paddingTop: 16 }}>
+    <Text style={styles.hint}>
+      Kiya aap dashboard par kamayi (earnings, revenue) chhupana chahte hain?
+    </Text>
+    <View style={styles.toggleRow}>
+      <TouchableOpacity
+        style={[styles.toggleBtn, hideFinancials === 'yes' && styles.toggleBtnActive]}
+        onPress={() => handleToggleHideFinancials('yes')}
+      >
+        <Text style={[styles.toggleText, hideFinancials === 'yes' && styles.toggleTextActive]}>
+          ✅ Haan (Hide)
+        </Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={[styles.toggleBtn, hideFinancials === 'no' && styles.toggleBtnDanger]}
+        onPress={() => handleToggleHideFinancials('no')}
+      >
+        <Text style={[styles.toggleText, hideFinancials === 'no' && styles.toggleTextDanger]}>
+          ❌ Nahi (Show)
+        </Text>
+      </TouchableOpacity>
+    </View>
+    {hideFinancials === 'yes' && (
+      <Text style={[styles.hint, { color: COLORS.success, marginTop: 6 }]}>
+        ✓ Dashboard par ab details blur (****) dikhengi
+      </Text>
+    )}
+  </View>
+));
+
+const ManageUPIGroup = React.memo(({
+  newUpiLabel, setNewUpiLabel, newUpiValue, setNewUpiValue, handleAddUpi,
+  upiList, handleSetDefaultUpi, handleDeleteUpi
+}) => (
+  <View style={{ paddingTop: 16 }}>
+    <AppInput placeholder="Label (e.g. Shop, Personal)" value={newUpiLabel} onChangeText={setNewUpiLabel} />
+    <AppInput placeholder="UPI ID (e.g. mob@bank)" value={newUpiValue} onChangeText={setNewUpiValue} />
+    <AppButton title="Add UPI ID" onPress={handleAddUpi} style={{ marginTop: 8 }} />
+
+    <View style={styles.divider} />
+
+    <Text style={[styles.label, { fontSize: 14 }]}>Saved IDs:</Text>
+    {upiList.length === 0 ? (
+      <Text style={{ color: COLORS.textLight, fontStyle: 'italic' }}>No UPI IDs added.</Text>
+    ) : (
+      upiList.map((item) => (
+         <View key={item.id} style={styles.upiRow}>
+            <View style={{ flex: 1 }}>
+               <Text style={{ fontWeight: 'bold', color: COLORS.text }}>
+                  {item.label} 
+                  {item.isDefault && <Text style={{ color: COLORS.success }}> (Default)</Text>}
+               </Text>
+               <Text style={{ color: COLORS.textSecondary, fontSize: 12 }}>{item.value}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {!item.isDefault && (
+                <AppButton title="Set Default" variant="outline" onPress={() => handleSetDefaultUpi(item.id)} style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }} textStyle={{ fontSize: 10 }} />
+              )}
+              <AppButton title="Delete" variant="danger" onPress={() => handleDeleteUpi(item.id)} style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }} textStyle={{ fontSize: 10 }} />
+            </View>
+         </View>
+      ))
+    )}
+  </View>
+));
+
+
 export default function SettingsReport({ 
   upiList, newUpiLabel, setNewUpiLabel, newUpiValue, setNewUpiValue,
   handleAddUpi, handleSetDefaultUpi, handleDeleteUpi 
@@ -23,6 +233,7 @@ export default function SettingsReport({
   const [savedGroupLink, setSavedGroupLink] = useState('');
   const [savedGroupName, setSavedGroupName] = useState('');
   const [autoSaveContact, setAutoSaveContact] = useState('yes'); // "yes" or "no"
+  const [hideFinancials, setHideFinancials] = useState('no'); // "yes" or "no"
 
   // ─── Worker Setting State ───
   const [workerList, setWorkerList] = useState([]);
@@ -35,6 +246,13 @@ export default function SettingsReport({
   const [morningTime, setMorningTime] = useState(new Date());
   const [middayTime, setMiddayTime] = useState(new Date());
 
+  const [expandedSection, setExpandedSection] = useState(null);
+
+  const toggleSection = (section) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setExpandedSection(expandedSection === section ? null : section);
+  };
+
   useEffect(() => {
     loadSettings();
   }, []);
@@ -43,6 +261,7 @@ export default function SettingsReport({
     const link = await getAppSetting('wa_group_link', '');
     const name = await getAppSetting('wa_group_name', '');
     const autoSave = await getAppSetting('auto_save_contact', 'yes');
+    const hideFin = await getAppSetting('hide_financials', 'no');
     const timeStr = await getAppSetting('notification_time', '20:30');
     const morningStr = await getAppSetting('notification_morning', '09:00');
     const middayStr = await getAppSetting('notification_midday', '15:00');
@@ -52,6 +271,7 @@ export default function SettingsReport({
     setWaGroupLink(link);
     setWaGroupName(name);
     setAutoSaveContact(autoSave);
+    setHideFinancials(hideFin);
 
     // Fetch Workers List
     loadWorkerList();
@@ -158,6 +378,11 @@ export default function SettingsReport({
     await saveAppSetting('auto_save_contact', value);
   };
 
+  const handleToggleHideFinancials = async (value) => {
+    setHideFinancials(value);
+    await saveAppSetting('hide_financials', value);
+  };
+
   const testGroupLink = () => {
     if (savedGroupLink) {
       Linking.openURL(savedGroupLink).catch(() =>
@@ -204,16 +429,21 @@ export default function SettingsReport({
 
       {/* ─── WhatsApp Group Setting Card ─── */}
       <AppCard>
-        <View style={styles.cardHeader}>
-          <Text style={styles.label}>📲 WhatsApp Group Setting</Text>
-          {savedGroupLink ? (
-            <View style={styles.activeBadge}>
-              <Text style={styles.activeBadgeText}>✓ Active</Text>
-            </View>
-          ) : null}
-        </View>
+        <TouchableOpacity onPress={() => toggleSection('whatsapp')} style={styles.accordionHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1 }}>
+            <Text style={[styles.label, { marginBottom: 0 }]}>📲 WhatsApp Group Setting</Text>
+            {savedGroupLink ? (
+              <View style={styles.activeBadge}>
+                <Text style={styles.activeBadgeText}>✓ Active</Text>
+              </View>
+            ) : null}
+          </View>
+          <Text style={styles.accordionIcon}>{expandedSection === 'whatsapp' ? '▲' : '▼'}</Text>
+        </TouchableOpacity>
 
-        <Text style={styles.hint}>
+        {expandedSection === 'whatsapp' && (
+          <View style={{ paddingTop: 16 }}>
+            <Text style={styles.hint}>
           Jab bhi aap bill save karoge aur client ka mobile number hoga, toh client ko
           automatically is WhatsApp group me add kiya jayega.
         </Text>
@@ -248,29 +478,6 @@ export default function SettingsReport({
           style={{ marginTop: 4 }}
         />
 
-        {/* How to get link instruction */}
-        <View style={styles.instructionBox}>
-          <Text style={styles.instructionTitle}>📌 Group link kaise banaye?</Text>
-          <Text style={styles.instructionText}>
-            1. Pehle apna WhatsApp group kholein (Aap Admin hone chahiye){'\n'}
-            2. Group ke naam pe tap karein (Group Info){'\n'}
-            3. Thoda niche scroll karein aur <Text style={{fontWeight:'bold'}}>"Invite via link"</Text> dabayein{'\n'}
-            4. <Text style={{fontWeight:'bold'}}>"Copy link"</Text> dabayein{'\n'}
-            5. Waapas aakar upar box mein paste ('Paste') karein!
-          </Text>
-          <AppButton 
-            title="Open WhatsApp" 
-            variant="outline"
-            style={{ marginTop: 10, backgroundColor: '#fff', borderColor: '#bfdbfe' }}
-            textStyle={{ color: COLORS.primary }}
-            onPress={() => {
-              Linking.openURL('whatsapp://app').catch(() => {
-                Alert.alert('Error', 'WhatsApp app nahi mili.');
-              });
-            }}
-          />
-        </View>
-
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
           <AppButton
             title="💾 Save Group"
@@ -288,95 +495,69 @@ export default function SettingsReport({
             />
           ) : null}
         </View>
+          </View>
+        )}
       </AppCard>
 
       {/* ─── Worker / Bhai Performance Setting ─── */}
       <AppCard>
-        <Text style={styles.label}>🧑‍💼 Manage Workers</Text>
-        <Text style={styles.hint}>
-          Aap multi-workers add kar sakte hain. Jis device par jo default set hoga, usi name se bill mein save ho jayega. (e.g. Vivek, Bhai, Papa).
-        </Text>
-        
-        <AppInput
-          placeholder="New Worker Name"
-          value={newWorkerName}
-          onChangeText={setNewWorkerName}
-          style={{ marginTop: 8 }}
-        />
-        <AppButton title="Add Worker" onPress={handleAddWorker} style={{ marginTop: 8 }} />
+        <TouchableOpacity onPress={() => toggleSection('workers')} style={styles.accordionHeader}>
+          <Text style={[styles.label, { marginBottom: 0 }]}>🧑‍💼 Manage Workers</Text>
+          <Text style={styles.accordionIcon}>{expandedSection === 'workers' ? '▲' : '▼'}</Text>
+        </TouchableOpacity>
 
-        <View style={styles.divider} />
-        <Text style={[styles.label, { fontSize: 14 }]}>Available Workers:</Text>
-        
-        {workerList.length === 0 ? (
-          <Text style={{ color: COLORS.textLight, fontStyle: 'italic' }}>No workers added.</Text>
-        ) : (
-          workerList.map((item) => (
-             <View key={item.id} style={styles.upiRow}>
-                <View style={{ flex: 1 }}>
-                   <Text style={{ fontWeight: 'bold', color: COLORS.text }}>
-                      {item.name} 
-                      {item.isDefault ? <Text style={{ color: COLORS.success }}> (Default Worker)</Text> : null}
-                   </Text>
-                </View>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {!item.isDefault && (
-                    <AppButton 
-                      title="Set Default" 
-                      variant="outline" 
-                      onPress={() => handleSetDefaultWorker(item.id)} 
-                      style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }}
-                      textStyle={{ fontSize: 10 }}
-                    />
-                  )}
-                  <AppButton 
-                    title="Delete" 
-                    variant="danger" 
-                    onPress={() => handleDeleteWorker(item.id)}
-                    style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }}
-                    textStyle={{ fontSize: 10 }}
-                  />
-                </View>
-             </View>
-          ))
+        {expandedSection === 'workers' && (
+          <ManageWorkersGroup 
+            newWorkerName={newWorkerName}
+            setNewWorkerName={setNewWorkerName}
+            handleAddWorker={handleAddWorker}
+            workerList={workerList}
+            handleSetDefaultWorker={handleSetDefaultWorker}
+            handleDeleteWorker={handleDeleteWorker}
+          />
         )}
       </AppCard>
 
       {/* ─── Auto-Save Contact Toggle ─── */}
       <AppCard>
-        <Text style={styles.label}>📱 Auto Save Contact</Text>
-        <Text style={styles.hint}>
-          Bill save hone par client ka number automatically phone contacts me save ho?
-        </Text>
-        <View style={styles.toggleRow}>
-          <TouchableOpacity
-            style={[styles.toggleBtn, autoSaveContact === 'yes' && styles.toggleBtnActive]}
-            onPress={() => handleToggleAutoSave('yes')}
-          >
-            <Text style={[styles.toggleText, autoSaveContact === 'yes' && styles.toggleTextActive]}>
-              ✅ Haan (Auto Save)
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.toggleBtn, autoSaveContact === 'no' && styles.toggleBtnDanger]}
-            onPress={() => handleToggleAutoSave('no')}
-          >
-            <Text style={[styles.toggleText, autoSaveContact === 'no' && styles.toggleTextDanger]}>
-              ❌ Nahi (Skip)
-            </Text>
-          </TouchableOpacity>
-        </View>
-        {autoSaveContact === 'yes' && (
-          <Text style={[styles.hint, { color: COLORS.success, marginTop: 6 }]}>
-            ✓ Client ka number bill save hote hi phone contacts me save hoga (permission maangi jayegi)
-          </Text>
+        <TouchableOpacity onPress={() => toggleSection('autosave')} style={styles.accordionHeader}>
+          <Text style={[styles.label, { marginBottom: 0 }]}>📱 Auto Save Contact</Text>
+          <Text style={styles.accordionIcon}>{expandedSection === 'autosave' ? '▲' : '▼'}</Text>
+        </TouchableOpacity>
+
+        {expandedSection === 'autosave' && (
+          <AutoSaveToggleGroup 
+            autoSaveContact={autoSaveContact}
+            handleToggleAutoSave={handleToggleAutoSave}
+          />
+        )}
+      </AppCard>
+
+      {/* ─── Privacy Toggle (Hide Financials) ─── */}
+      <AppCard>
+        <TouchableOpacity onPress={() => toggleSection('privacy')} style={styles.accordionHeader}>
+          <Text style={[styles.label, { marginBottom: 0 }]}>👁️ Privacy Settings</Text>
+          <Text style={styles.accordionIcon}>{expandedSection === 'privacy' ? '▲' : '▼'}</Text>
+        </TouchableOpacity>
+
+        {expandedSection === 'privacy' && (
+          <PrivacyToggleGroup 
+            hideFinancials={hideFinancials}
+            handleToggleHideFinancials={handleToggleHideFinancials}
+          />
         )}
       </AppCard>
 
       {/* ─── Smart Notifications Setting ─── */}
       <AppCard>
-        <Text style={styles.label}>🧠 Smart Notifications</Text>
-        <Text style={styles.hint}>
+        <TouchableOpacity onPress={() => toggleSection('notifications')} style={styles.accordionHeader}>
+          <Text style={[styles.label, { marginBottom: 0 }]}>🧠 Smart Notifications</Text>
+          <Text style={styles.accordionIcon}>{expandedSection === 'notifications' ? '▲' : '▼'}</Text>
+        </TouchableOpacity>
+
+        {expandedSection === 'notifications' && (
+          <View style={{ paddingTop: 16 }}>
+            <Text style={styles.hint}>
           AI-powered smart notifications — subah plan, dopahar check, raat summary, hafte ka report.
         </Text>
 
@@ -452,59 +633,28 @@ export default function SettingsReport({
             onChange={handleTimeChange}
           />
         )}
+          </View>
+        )}
       </AppCard>
 
       {/* ─── UPI IDs Card ─── */}
       <AppCard>
-        <Text style={styles.label}>💳 Manage UPI IDs</Text>
-        
-        <AppInput
-          placeholder="Label (e.g. Shop, Personal)"
-          value={newUpiLabel}
-          onChangeText={setNewUpiLabel}
-        />
-        <AppInput
-          placeholder="UPI ID (e.g. mob@bank)"
-          value={newUpiValue}
-          onChangeText={setNewUpiValue}
-        />
-        <AppButton title="Add UPI ID" onPress={handleAddUpi} style={{ marginTop: 8 }} />
+        <TouchableOpacity onPress={() => toggleSection('upi')} style={styles.accordionHeader}>
+          <Text style={[styles.label, { marginBottom: 0 }]}>💳 Manage UPI IDs</Text>
+          <Text style={styles.accordionIcon}>{expandedSection === 'upi' ? '▲' : '▼'}</Text>
+        </TouchableOpacity>
 
-        <View style={styles.divider} />
-
-        <Text style={[styles.label, { fontSize: 14 }]}>Saved IDs:</Text>
-        {upiList.length === 0 ? (
-          <Text style={{ color: COLORS.textLight, fontStyle: 'italic' }}>No UPI IDs added.</Text>
-        ) : (
-          upiList.map((item) => (
-             <View key={item.id} style={styles.upiRow}>
-                <View style={{ flex: 1 }}>
-                   <Text style={{ fontWeight: 'bold', color: COLORS.text }}>
-                      {item.label} 
-                      {item.isDefault && <Text style={{ color: COLORS.success }}> (Default)</Text>}
-                   </Text>
-                   <Text style={{ color: COLORS.textSecondary, fontSize: 12 }}>{item.value}</Text>
-                </View>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {!item.isDefault && (
-                    <AppButton 
-                      title="Set Default" 
-                      variant="outline" 
-                      onPress={() => handleSetDefaultUpi(item.id)} 
-                      style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }}
-                      textStyle={{ fontSize: 10 }}
-                    />
-                  )}
-                  <AppButton 
-                    title="Delete" 
-                    variant="danger" 
-                    onPress={() => handleDeleteUpi(item.id)}
-                    style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }}
-                    textStyle={{ fontSize: 10 }}
-                  />
-                </View>
-             </View>
-          ))
+        {expandedSection === 'upi' && (
+          <ManageUPIGroup 
+            newUpiLabel={newUpiLabel}
+            setNewUpiLabel={setNewUpiLabel}
+            newUpiValue={newUpiValue}
+            setNewUpiValue={setNewUpiValue}
+            handleAddUpi={handleAddUpi}
+            upiList={upiList}
+            handleSetDefaultUpi={handleSetDefaultUpi}
+            handleDeleteUpi={handleDeleteUpi}
+          />
         )}
       </AppCard>
     </View>
@@ -512,6 +662,8 @@ export default function SettingsReport({
 }
 
 const styles = StyleSheet.create({
+  accordionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  accordionIcon: { fontSize: 16, color: COLORS.textSecondary, fontWeight: 'bold' },
   sectionTitle: { fontSize: 20, fontWeight: '700', color: COLORS.text, marginBottom: 16 },
   label: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },

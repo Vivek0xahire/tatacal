@@ -11,8 +11,10 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 export default function TopBuyersReport({
   topBuyersLimit, setTopBuyersLimit,
   loadTopBuyers, topBuyersData,
+  hideFinancials
 }) {
   const maxPurchase = topBuyersData && topBuyersData.length > 0 ? topBuyersData[0].totalPurchases : 1;
+  const renderVal = (v) => hideFinancials === 'yes' ? '***' : v.toFixed(0);
 
   return (
     <View>
@@ -53,7 +55,7 @@ export default function TopBuyersReport({
                           {buyer._id || 'Unknown'}
                         </Text>
                         <Text style={styles.buyerAmount}>
-                          ₹{buyer.totalPurchases.toFixed(0)}
+                          ₹{renderVal(buyer.totalPurchases)}
                         </Text>
                       </View>
 

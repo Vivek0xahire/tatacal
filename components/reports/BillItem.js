@@ -8,7 +8,9 @@ import Animated, { FadeIn } from 'react-native-reanimated';
  * Memoized component for a single bill row.
  * Uses Reanimated's FadeIn animation for smooth entry.
  */
-const BillItem = React.memo(({ bill, onPress, onDelete, onCall }) => {
+const BillItem = React.memo(({ bill, onPress, onDelete, onCall, hideFinancials }) => {
+  const renderVal = (v, prefix = '₹') => hideFinancials === 'yes' ? `${prefix}***` : `${prefix}${v.toFixed(0)}`;
+
   return (
     <Animated.View entering={FadeIn.duration(200)}>
       <TouchableOpacity
@@ -20,11 +22,11 @@ const BillItem = React.memo(({ bill, onPress, onDelete, onCall }) => {
           <View style={{ flex: 1 }}>
             <Text style={styles.billClient}>{bill.clientName}</Text>
             {bill.discount > 0 && (
-              <Text style={styles.discountBadge}>🏷️ -{bill.discount.toFixed(0)} discount</Text>
+              <Text style={styles.discountBadge}>🏷️ -{renderVal(bill.discount, '')} discount</Text>
             )}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={styles.billAmount}>₹{bill.totalAmount.toFixed(0)}</Text>
+            <Text style={styles.billAmount}>{renderVal(bill.totalAmount)}</Text>
             <TouchableOpacity
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => onDelete(bill.id)}
@@ -52,8 +54,8 @@ const BillItem = React.memo(({ bill, onPress, onDelete, onCall }) => {
             <Text style={[styles.expandedHeader, { marginTop: 8 }]}>Item Details:</Text>
             {bill.items.map((item, i) => (
               <View key={i} style={styles.itemRow}>
-                <Text style={styles.itemTextDetail}>{i + 1}. {item.quantity} {item.unit} x ₹{item.price}</Text>
-                <Text style={styles.itemAmountDetail}>₹{item.amount.toFixed(0)}</Text>
+                <Text style={styles.itemTextDetail}>{i + 1}. {item.quantity} {item.unit} x {renderVal(item.price)}</Text>
+                <Text style={styles.itemAmountDetail}>{renderVal(item.amount)}</Text>
               </View>
             ))}
           </View>

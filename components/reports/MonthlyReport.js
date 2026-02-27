@@ -11,8 +11,9 @@ import { COLORS } from '../../constants/theme';
 export default function MonthlyReport({
   monthlyYear, setMonthlyYear, monthlyMonth, setMonthlyMonth, loadMonthlyReport,
   monthlyData, monthlyChartData, priceGroupsData,
-  toggleExpand, expandedBillId, handleDeleteBill 
+  toggleExpand, expandedBillId, handleDeleteBill, hideFinancials
 }) {
+  const renderVal = (v, decimals = 0) => hideFinancials === 'yes' ? '***' : v.toFixed(decimals);
 
   const handleCall = (mobile) => {
     if (mobile) Linking.openURL(`tel:${mobile}`);
@@ -50,7 +51,7 @@ export default function MonthlyReport({
           <View style={styles.statsGrid}>
             <View style={styles.statCard}>
               <Text style={styles.statLabel}>Sales</Text>
-              <Text style={styles.statValue}>₹{monthlyData.summary.totalSales.toFixed(0)}</Text>
+              <Text style={styles.statValue}>₹{renderVal(monthlyData.summary.totalSales)}</Text>
             </View>
             <View style={styles.statCard}>
               <Text style={styles.statLabel}>Qty</Text>
@@ -86,6 +87,7 @@ export default function MonthlyReport({
                   style: { borderRadius: 12 },
                   propsForDots: { r: '3', strokeWidth: '1', stroke: COLORS.primary }
                 }}
+                formatYLabel={(val) => hideFinancials === 'yes' ? '***' : val}
                 bezier
                 style={{ marginVertical: 8, borderRadius: 12 }}
               />
@@ -97,13 +99,13 @@ export default function MonthlyReport({
               <Text style={styles.label}>Top Selling Prices</Text>
               {priceGroupsData.map((group, index) => (
                 <View key={index} style={styles.priceGroupRow}>
-                   <View style={styles.priceBadge}>
-                    <Text style={styles.priceText}>₹{group.price}</Text>
+                  <View style={styles.priceBadge}>
+                    <Text style={styles.priceText}>₹{renderVal(group.price)}</Text>
                     <Text style={styles.priceUnitPer}>/{group.unit}</Text>
                   </View>
                   <View style={styles.priceDetails}>
                     <Text style={styles.priceStats}>{group.totalQuantity.toFixed(2)} units</Text>
-                    <Text style={styles.priceSales}>₹{group.totalSales.toFixed(0)}</Text>
+                    <Text style={styles.priceSales}>₹{renderVal(group.totalSales)}</Text>
                   </View>
                 </View>
               ))}
@@ -127,6 +129,7 @@ export default function MonthlyReport({
                       onPress={toggleExpand}
                       onDelete={handleDeleteBill}
                       onCall={handleCall}
+                      hideFinancials={hideFinancials}
                     />
                   );
                 }}
