@@ -92,6 +92,12 @@ export default function ReportsScreen({ navigation }) {
   const [newUpiLabel, setNewUpiLabel] = useState('');
   
   React.useEffect(() => {
+    const fetchSettings = async () => {
+      const hideFin = await getAppSetting('hide_financials', 'no');
+      setHideFinancials(hideFin);
+    };
+    fetchSettings();
+
     if (activeTab === 'dashboard') loadDashboardData();
     if (activeTab === 'marketing') loadMarketingList();
     if (activeTab === 'settings') loadUpiList();
@@ -103,8 +109,6 @@ export default function ReportsScreen({ navigation }) {
 
   const loadDashboardData = async () => {
     try {
-      const hideFin = await getAppSetting('hide_financials', 'no');
-      setHideFinancials(hideFin);
       const data = await getDashboardData(dashboardYear, selectedMonths);
       if (data.success) setDashboardData(data.data);
       else Alert.alert('Error', data.error);
