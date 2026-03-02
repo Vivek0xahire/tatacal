@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import QRCode from 'react-native-qrcode-svg';
 import * as Speech from 'expo-speech';
+import Toast from 'react-native-root-toast';
 import * as Contacts from 'expo-contacts';
 import { saveBill, initDatabase, getUpiIds, getWorkers, getCategories, addCategory, getAppSetting } from '../utils/database';
 import { syncData } from '../utils/sync';
@@ -48,9 +49,13 @@ export default function CalculatorScreen({ navigation }) {
   const [availableUpiIds, setAvailableUpiIds] = useState([]);
   const [items, setItems] = useState([]);
   const [finalAmount, setFinalAmount] = useState('');
+  const [cashReceived, setCashReceived] = useState('');
+  const [upiReceived, setUpiReceived] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [workerName, setWorkerName] = useState('');
   const [categories, setCategories] = useState([]);
+  const [heldBills, setHeldBills] = useState([]);
+  const [showSplitPayment, setShowSplitPayment] = useState(false);
 
   // Contact Picker State
   const [showContactModal, setShowContactModal] = useState(false);
@@ -68,9 +73,10 @@ export default function CalculatorScreen({ navigation }) {
   // Swipe Gesture
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (evt, gestureState) => {
-        return Math.abs(gestureState.dx) > Math.abs(gestureState.dy) && Math.abs(gestureState.dx) > 10;
+        // Only trigger if horizontal movement is clearly dominant and significant
+        return Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 2 && Math.abs(gestureState.dx) > 30;
       },
       onPanResponderRelease: (evt, gestureState) => {
         if (gestureState.dx < -50) navigation.navigate('Reports');
@@ -152,6 +158,73 @@ export default function CalculatorScreen({ navigation }) {
     removeItem(index);
   }, [items]);
 
+  const holdCurrentBill = useCallback(() => {
+     if (items.length === 0) return;
+     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+     
+     const details = clientDetailsRef.current?.getDetails() || { clientName: '', customerMobile: '' };
+     let finalClientName = details.clientName.trim();
+     if (!finalClientName) {
+       const now = new Date();
+       finalClientName = `Draft-${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
+     }
+
+     const newHeldBill = {
+        id: Date.now().toString(),
+        clientName: finalClientName,
+        mobile: details.customerMobile.trim(),
+        items: [...items],
+        totalAmount,
+        totalQty,
+        timestamp: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+     };
+
+     setHeldBills(prev => [newHeldBill, ...prev]);
+     
+     Toast.show('⏸️ Bill held. Ready for next.', {
+         duration: Toast.durations.SHORT,
+         position: Toast.positions.TOP + 40,
+         backgroundColor: '#1e293b',
+         textColor: '#fff',
+         shadow: true,
+         animation: true,
+         hideOnPress: true,
+         opacity: 1
+     });
+     
+     // Reset
+     setItems([]);
+     quickEntryRef.current?.reset();
+     clientDetailsRef.current?.reset();
+     quickEntryRef.current?.focusPrice();
+  }, [items, totalAmount, totalQty]);
+
+  const resumeHeldBill = useCallback((heldBill, index) => {
+     if (items.length > 0) {
+        Toast.show('Current bill not empty! Please clear or hold current bill first', {
+           duration: Toast.durations.SHORT,
+           position: Toast.positions.CENTER,
+           backgroundColor: '#f59e0b',
+           textColor: '#fff'
+        });
+        return;
+     }
+
+     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+     clientDetailsRef.current?.setContact(heldBill.clientName.startsWith('Draft-') ? '' : heldBill.clientName, heldBill.mobile);
+     setItems(heldBill.items);
+     
+     // Remove from held
+     setHeldBills(prev => prev.filter((_, i) => i !== index));
+     
+     Toast.show('▶️ Bill resumed', {
+         duration: Toast.durations.SHORT,
+         position: Toast.positions.TOP + 40,
+         backgroundColor: '#22c55e',
+         textColor: '#fff',
+     });
+  }, [items]);
+
   const clearAll = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     Alert.alert('Clear All', 'Are you sure?', [
@@ -210,7 +283,12 @@ export default function CalculatorScreen({ navigation }) {
 
   const submitBill = () => {
     if (items.length === 0) {
-      Alert.alert('Error', 'Please add at least one item');
+      Toast.show('Please add at least one item', {
+         duration: Toast.durations.SHORT,
+         position: Toast.positions.CENTER,
+         backgroundColor: '#ef4444',
+         textColor: '#fff'
+      });
       return;
     }
 
@@ -228,6 +306,9 @@ export default function CalculatorScreen({ navigation }) {
       mobile: details.customerMobile.trim()
     });
     setFinalAmount(totalAmount.toString());
+    setCashReceived('');
+    setUpiReceived('');
+    setShowSplitPayment(false);
     setShowPaymentModal(true);
     
     // Speak the bill details
@@ -239,7 +320,12 @@ export default function CalculatorScreen({ navigation }) {
     try {
       const { status } = await Contacts.requestPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'Contacts permission nahi mili. Settings me jaake allow karein.');
+        Toast.show('Permission Denied: Contacts permission nahi mili. Settings me jaake allow karein.', {
+           duration: Toast.durations.LONG,
+           position: Toast.positions.BOTTOM,
+           backgroundColor: '#ef4444',
+           textColor: '#fff'
+        });
         return false;
       }
 
@@ -281,7 +367,12 @@ export default function CalculatorScreen({ navigation }) {
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('WhatsApp Error', 'WhatsApp install nahi hai ya open nahi ho raha.');
+        Toast.show('WhatsApp Error: WhatsApp install nahi hai ya open nahi ho raha.', {
+           duration: Toast.durations.LONG,
+           position: Toast.positions.BOTTOM,
+           backgroundColor: '#ef4444',
+           textColor: '#fff'
+        });
       }
     } catch (e) {
       console.error('WA Group Error:', e);
@@ -355,24 +446,38 @@ export default function CalculatorScreen({ navigation }) {
             );
           } else {
             // No group configured
-            Alert.alert(
-              '✅ Bill Saved!',
-              contactSaved
-                ? `📱 ${currentBill.clientName} ka contact phone me save ho gaya.`
-                : 'Bill successfully saved!'
-            );
+            Toast.show('✅ Bill Saved successfully!', {
+               duration: Toast.durations.LONG,
+               position: Toast.positions.TOP + 40,
+               backgroundColor: '#10b981',
+               textColor: '#fff',
+               opacity: 1,
+               shadow: true
+            });
             clientDetailsRef.current?.focusClientName();
           }
         } else {
           // No mobile number entered
-          Alert.alert('✅ Bill Saved!', 'Bill successfully saved!');
+          Toast.show('✅ Bill Saved successfully!', {
+             duration: Toast.durations.SHORT,
+             position: Toast.positions.TOP + 40,
+             backgroundColor: '#10b981',
+             textColor: '#fff',
+             opacity: 1,
+             shadow: true
+          });
           clientDetailsRef.current?.focusClientName();
         }
       } else {
         throw new Error(result.error);
       }
     } catch (error) {
-      Alert.alert('Error', error.message || 'Failed to save bill');
+       Toast.show(`Error: ${error.message || 'Failed to save bill'}`, {
+           duration: Toast.durations.LONG,
+           position: Toast.positions.CENTER,
+           backgroundColor: '#ef4444',
+           textColor: '#fff'
+       });
     }
   };
 
@@ -389,7 +494,12 @@ export default function CalculatorScreen({ navigation }) {
     Linking.canOpenURL(whatsappUrl).then(supported => {
       if (!supported) {
         const smsUrl = `sms:${mobile}?body=${encodeURIComponent(msg.replace(/\*/g, ''))}`;
-        Linking.openURL(smsUrl).catch(() => Alert.alert('Error', 'WhatsApp/SMS not available'));
+        Linking.openURL(smsUrl).catch(() => Toast.show('Error: WhatsApp/SMS not available', {
+           duration: Toast.durations.LONG,
+           position: Toast.positions.BOTTOM,
+           backgroundColor: '#ef4444',
+           textColor: '#fff'
+        }));
       } else {
         return Linking.openURL(whatsappUrl);
       }
@@ -434,16 +544,31 @@ export default function CalculatorScreen({ navigation }) {
           setContacts(validContacts);
           setFilteredContacts(validContacts);
         } else {
-          Alert.alert('No Contacts', 'No contacts found on this device');
+          Toast.show('No contacts found on this device', {
+             duration: Toast.durations.LONG,
+             position: Toast.positions.CENTER,
+             backgroundColor: '#f59e0b',
+             textColor: '#fff'
+          });
           setShowContactModal(false);
         }
       } else {
-        Alert.alert('Permission Denied', 'Permission to access contacts was denied');
+        Toast.show('Permission to access contacts was denied', {
+             duration: Toast.durations.LONG,
+             position: Toast.positions.CENTER,
+             backgroundColor: '#ef4444',
+             textColor: '#fff'
+        });
         setShowContactModal(false);
       }
     } catch (e) {
       console.error(e);
-      Alert.alert('Error', 'Failed to load contacts');
+      Toast.show('Failed to load contacts', {
+             duration: Toast.durations.LONG,
+             position: Toast.positions.CENTER,
+             backgroundColor: '#ef4444',
+             textColor: '#fff'
+      });
       setShowContactModal(false);
     } finally {
       setLoadingContacts(false);
@@ -503,6 +628,33 @@ export default function CalculatorScreen({ navigation }) {
               onPress={() => navigation.navigate('Reports')}
             />
           </View>
+          
+          {heldBills.length > 0 && (
+             <View style={{ paddingHorizontal: 16, marginBottom: 12 }}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                   {heldBills.map((hb, index) => (
+                      <TouchableOpacity 
+                         key={hb.id} 
+                         style={{ backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#fcd34d', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, flexDirection: 'row', alignItems: 'center' }}
+                         onPress={() => resumeHeldBill(hb, index)}
+                      >
+                         <Text style={{ marginRight: 8, fontSize: 16 }}>🕒</Text>
+                         <View>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#b45309' }}>{hb.clientName}</Text>
+                            <Text style={{ fontSize: 11, color: '#d97706' }}>{hb.items.length} items • ₹{hb.totalAmount.toFixed(0)}</Text>
+                         </View>
+                         <TouchableOpacity 
+                           onPress={() => setHeldBills(prev => prev.filter((_, i) => i !== index))}
+                           style={{ marginLeft: 12, padding: 4 }}
+                         >
+                            <Text style={{ color: '#b45309', fontWeight: 'bold' }}>✕</Text>
+                         </TouchableOpacity>
+                      </TouchableOpacity>
+                   ))}
+                </ScrollView>
+             </View>
+          )}
+
           <ClientDetailsCard 
             ref={clientDetailsRef} 
             onOpenContactPicker={openContactPicker} 
@@ -570,13 +722,32 @@ export default function CalculatorScreen({ navigation }) {
               </View>
           </View>
           <View style={styles.footerActions}>
-             <AppButton 
-               title="Clear" 
-               variant="danger" 
-               onPress={clearAll} 
-               style={{ flex: 1, backgroundColor: '#fee2e2', borderColor: '#fee2e2' }}
-               textStyle={{ color: '#ef4444' }}
-             />
+             {items.length > 0 ? (
+                <>
+                  <AppButton 
+                    title="⏸️ Hold" 
+                    variant="outline" 
+                    onPress={holdCurrentBill} 
+                    style={{ flex: 1, backgroundColor: '#fffbeb', borderColor: '#fde68a' }}
+                    textStyle={{ color: '#d97706' }}
+                  />
+                  <AppButton 
+                    title="Clear" 
+                    variant="danger" 
+                    onPress={clearAll} 
+                    style={{ flex: 1, backgroundColor: '#fee2e2', borderColor: '#fee2e2' }}
+                    textStyle={{ color: '#ef4444' }}
+                  />
+                </>
+             ) : (
+                <AppButton 
+                  title="Clear" 
+                  variant="danger" 
+                  onPress={clearAll} 
+                  style={{ flex: 1, backgroundColor: '#fee2e2', borderColor: '#fee2e2' }}
+                  textStyle={{ color: '#ef4444' }}
+                />
+             )}
              <AppButton 
                title="Submit Bill" 
                variant="primary" 
@@ -610,7 +781,163 @@ export default function CalculatorScreen({ navigation }) {
                  Original: ₹{currentBill?.totalAmount ? currentBill.totalAmount.toFixed(2) : '0.00'}
                </Text>
             )}
-            
+
+            {/* Split Payment / Cash Return Calculator Button or View */}
+            {!showSplitPayment ? (
+               <TouchableOpacity 
+                 onPress={() => setShowSplitPayment(true)}
+                 style={{ width: '100%', backgroundColor: '#f1f5f9', padding: 12, borderRadius: 12, marginBottom: 16, borderWidth: 1, borderColor: '#e2e8f0', alignItems: 'center' }}
+               >
+                 <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#475569' }}>� SPLIT OR CASH PAYMENT</Text>
+                 <Text style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>Tap to enter cash / upi balance</Text>
+               </TouchableOpacity>
+            ) : (
+            <View style={{ width: '100%', backgroundColor: '#f8fafc', padding: 12, borderRadius: 12, marginBottom: 16, borderWidth: 1, borderColor: '#e2e8f0' }}>
+               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                 <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#64748b' }}>💰 SPLIT PAYMENT & CALCULATOR</Text>
+                 {(cashReceived || upiReceived) ? (
+                    <TouchableOpacity onPress={() => { setCashReceived(''); setUpiReceived(''); }} style={{ paddingHorizontal: 8, paddingVertical: 2, backgroundColor: '#e2e8f0', borderRadius: 4 }}>
+                      <Text style={{ fontSize: 11, fontWeight: 'bold', color: '#64748b' }}>CLEAR</Text>
+                    </TouchableOpacity>
+                 ) : null}
+               </View>
+               <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                 {(() => {
+                    const amt = parseFloat(finalAmount) || 0;
+                    if (amt <= 0) return null;
+                    
+                    let chips = [];
+                    
+                    // Available denominations in India
+                    const notes = [10, 20, 50, 100, 200, 500];
+                    
+                    // Always add exact amount next highest round numbers based on common received cash multiples
+                    let next10 = Math.ceil(amt / 10) * 10;
+                    let next50 = Math.ceil(amt / 50) * 50;
+                    let next100 = Math.ceil(amt / 100) * 100;
+                    let next500 = Math.ceil(amt / 500) * 500;
+                    
+                    if (next10 > amt && next10 - amt <= 50) chips.push(next10);
+                    if (next50 > amt) chips.push(next50);
+                    if (next100 > amt && next100 !== next50) chips.push(next100);
+                    if (next500 > amt && next500 !== next100 && next500 !== next50) chips.push(next500);
+
+                    // Also add standard larger notes if they make sense
+                    notes.forEach(note => {
+                      if (note > amt && !chips.includes(note)) {
+                        chips.push(note);
+                      }
+                    });
+
+                    chips.sort((a,b) => a-b);
+                    chips = Array.from(new Set(chips)).slice(0, 4);
+                    
+                    if (chips.length === 0) return null;
+
+                    return chips.map(chip => (
+                       <TouchableOpacity 
+                         key={chip}
+                         style={{ flex: 1, backgroundColor: '#e0e7ff', paddingVertical: 8, borderRadius: 8, alignItems: 'center' }}
+                         onPress={() => {
+                            setCashReceived(chip.toString());
+                            setUpiReceived('0');
+                         }}
+                       >
+                         <Text style={{ fontWeight: 'bold', color: COLORS.primary }}>₹{chip}</Text>
+                       </TouchableOpacity>
+                    ));
+                 })()}
+               </View>
+               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+                 <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748b', marginBottom: 4 }}>💵 CASH RECEIVED</Text>
+                    <TextInput
+                      value={cashReceived}
+                      onChangeText={(val) => {
+                          setCashReceived(val);
+                          const req = parseFloat(finalAmount) || 0;
+                          const paidCash = parseFloat(val) || 0;
+                          if (val === '') {
+                              setUpiReceived('');
+                          } else if (paidCash <= req) {
+                              setUpiReceived((req - paidCash).toString());
+                          } else {
+                              setUpiReceived('0');
+                          }
+                      }}
+                      placeholder="Amount (₹)"
+                      keyboardType="decimal-pad"
+                      style={{ borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontWeight: '700' }}
+                    />
+                 </View>
+                 <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748b', marginBottom: 4 }}>📱 UPI RECEIVED</Text>
+                    <TextInput
+                      value={upiReceived}
+                      onChangeText={(val) => {
+                          setUpiReceived(val);
+                          const req = parseFloat(finalAmount) || 0;
+                          const paidUpi = parseFloat(val) || 0;
+                          if (val === '') {
+                              setCashReceived('');
+                          } else if (paidUpi <= req) {
+                              setCashReceived((req - paidUpi).toString());
+                          } else {
+                              setCashReceived('0');
+                          }
+                      }}
+                      placeholder="Amount (₹)"
+                      keyboardType="decimal-pad"
+                      style={{ borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontWeight: '700' }}
+                    />
+                 </View>
+               </View>
+
+               {(() => {
+                 const cash = parseFloat(cashReceived) || 0;
+                 const upi = parseFloat(upiReceived) || 0;
+                 const totalPaid = cash + upi;
+                 const required = parseFloat(finalAmount) || 0;
+                 
+                 if (totalPaid > 0) {
+                   const isSufficient = totalPaid >= required;
+                   return (
+                     <View style={{ 
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center', 
+                        backgroundColor: isSufficient ? '#dcfce7' : '#fee2e2', 
+                        paddingHorizontal: 12, 
+                        paddingVertical: 10, 
+                        borderRadius: 8, 
+                     }}>
+                       <View>
+                         <Text style={{ fontSize: 11, color: '#64748b', fontWeight: 'bold' }}>TOTAL PAID</Text>
+                         <Text style={{ fontSize: 16, fontWeight: '800', color: '#334155' }}>₹{totalPaid.toFixed(0)}</Text>
+                       </View>
+                       <View style={{ alignItems: 'flex-end' }}>
+                         <Text style={{ 
+                            fontSize: 11, 
+                            color: isSufficient ? '#166534' : '#991b1b', 
+                            fontWeight: 'bold' 
+                         }}>
+                           {isSufficient ? 'R E T U R N' : 'S H O R T'}
+                         </Text>
+                         <Text style={{ 
+                            fontSize: 22, 
+                            fontWeight: '900', 
+                            color: isSufficient ? '#15803d' : '#dc2626' 
+                         }}>
+                           ₹{Math.abs(totalPaid - required).toFixed(0)}
+                         </Text>
+                       </View>
+                     </View>
+                   );
+                 }
+                 return null;
+               })()}
+            </View>
+            )}
             
             <View style={{ width: '100%', alignItems: 'center' }}>
               <ScrollView 
@@ -621,22 +948,27 @@ export default function CalculatorScreen({ navigation }) {
                 contentContainerStyle={{ alignItems: 'center', justifyContent: 'center' }}
               >
                 {availableUpiIds.length > 0 ? (
-                  availableUpiIds.map((upi, index) => (
+                  availableUpiIds.map((upi, index) => {
+                    const qrAmount = (parseFloat(finalAmount) || 0) - (parseFloat(cashReceived) || 0);
+                    const finalQrAmount = qrAmount > 0 ? qrAmount : (finalAmount || (currentBill?.totalAmount || '0'));
+                    
+                    return (
                     <View key={index} style={{ width: 320, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }}>
                       <View style={styles.qrContainer}>
-                        {/* QR Code uses Negotiated Amount */}
-                        <QRCode value={`upi://pay?pa=${upi.value}&pn=Tata Matching&am=${finalAmount || (currentBill?.totalAmount || '0')}&cu=INR`} size={200} />
+                        {/* QR Code uses Remaining Amount if Cash is entered */}
+                        <QRCode value={`upi://pay?pa=${upi.value}&pn=Tata Matching&am=${finalQrAmount}&cu=INR`} size={200} />
                       </View>
                       <Text style={{ fontWeight: 'bold', color: COLORS.text, marginBottom: 4, textAlign: 'center' }}>
                         {upi.label || 'UPI ID'} {upi.isDefault ? '(Primary)' : ''}
                       </Text>
                       <Text style={{ fontSize: 12, color: COLORS.textSecondary, textAlign: 'center' }}>{upi.value}</Text>
                     </View>
-                  ))
+                    );
+                  })
                 ) : (
                   <View style={{ width: 320, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }}>
                      <View style={styles.qrContainer}>
-                        <QRCode value={`upi://pay?pa=${shopUpiId}&pn=Tata Matching&am=${finalAmount || (currentBill?.totalAmount || '0')}&cu=INR`} size={200} />
+                        <QRCode value={`upi://pay?pa=${shopUpiId}&pn=Tata Matching&am=${((parseFloat(finalAmount) || 0) - (parseFloat(cashReceived) || 0) > 0) ? ((parseFloat(finalAmount) || 0) - (parseFloat(cashReceived) || 0)) : (finalAmount || (currentBill?.totalAmount || '0'))}&cu=INR`} size={200} />
                      </View>
                   </View>
                 )}

@@ -12,6 +12,7 @@ import {
   PanResponder, 
   ActivityIndicator,
 } from 'react-native';
+import Toast from 'react-native-root-toast';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DashboardReport from '../components/reports/DashboardReport';
 import { 
@@ -114,8 +115,8 @@ export default function ReportsScreen({ navigation }) {
     try {
       const data = await getDashboardData(dashboardYear, selectedMonths);
       if (data.success) setDashboardData(data.data);
-      else Alert.alert('Error', data.error);
-    } catch (error) {Alert.alert('Error', error.message || 'Failed to load dashboard data');}
+      else Toast.show(`Error: ${data.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
+    } catch (error) {Toast.show(`Error: ${error.message || 'Failed to load dashboard data'}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });}
   };
 
   // ... (rest of functions) ...
@@ -131,7 +132,7 @@ export default function ReportsScreen({ navigation }) {
         const catResult = await getTopSellingCategoriesForDate(dailyDate, 5);
         if (catResult.success) setDailyCategoryGroupsData(catResult.catGroups);
       } else throw new Error(result.error);
-    } catch (error) { Alert.alert('Error', error.message || 'Failed to load report'); }
+    } catch (error) { Toast.show(`Error: ${error.message || 'Failed to load report'}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' }); }
   };
 
   const loadMonthlyReport = async () => {
@@ -146,7 +147,7 @@ export default function ReportsScreen({ navigation }) {
         const catResult = await getTopSellingCategoriesForMonth(monthlyYear, monthlyMonth, 5);
         if (catResult.success) setMonthlyCategoryGroupsData(catResult.catGroups);
       } else throw new Error(result.error);
-    } catch (error) { Alert.alert('Error', error.message || 'Failed to load report'); }
+    } catch (error) { Toast.show(`Error: ${error.message || 'Failed to load report'}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' }); }
   };
 
   const loadMarketingList = async () => {
@@ -154,7 +155,7 @@ export default function ReportsScreen({ navigation }) {
       const result = await getCustomersWithMobile();
       if (result.success) setMarketingData(result.customers);
       else throw new Error(result.error);
-    } catch (error) { Alert.alert('Error', error.message || 'Failed to load marketing list'); }
+    } catch (error) { Toast.show(`Error: ${error.message || 'Failed to load marketing list'}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' }); }
   };
 
   const loadUpiList = async () => {
@@ -163,14 +164,14 @@ export default function ReportsScreen({ navigation }) {
   };
 
   const handleAddUpi = async () => {
-    if (!newUpiValue || !newUpiLabel) return Alert.alert('Error', 'Please enter both Label and UPI ID');
+    if (!newUpiValue || !newUpiLabel) return Toast.show('Error: Please enter both Label and UPI ID', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
     const res = await addUpiId(newUpiValue.trim(), newUpiLabel.trim());
     if (res.success) {
       setNewUpiValue('');
       setNewUpiLabel('');
       loadUpiList();
-      Alert.alert('Success', 'UPI ID added');
-    } else Alert.alert('Error', res.error);
+      Toast.show('Success: UPI ID added', { duration: Toast.durations.SHORT, position: Toast.positions.TOP + 40, backgroundColor: '#10b981', textColor: '#fff' });
+    } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
   };
 
   const handleDeleteUpi = async (id) => {
@@ -181,7 +182,7 @@ export default function ReportsScreen({ navigation }) {
           if (res.success) {
             if (res.firebaseId) await deleteRemoteItem('upi', res.firebaseId);
             loadUpiList();
-          } else Alert.alert('Error', res.error);
+          } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       }}
     ]);
   };
@@ -196,7 +197,7 @@ export default function ReportsScreen({ navigation }) {
       const result = await getTopBuyers(parseInt(topBuyersLimit));
       if (result.success) setTopBuyersData(result.topBuyers);
       else throw new Error(result.error);
-    } catch (error) { Alert.alert('Error', error.message || 'Failed to load report'); }
+    } catch (error) { Toast.show(`Error: ${error.message || 'Failed to load report'}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' }); }
   };
 
   const handleSync = async () => {
@@ -207,11 +208,11 @@ export default function ReportsScreen({ navigation }) {
             const result = await syncData();
             if (result.success) {
               const { bills, preorders, upi } = result.status;
-              Alert.alert('Success', `Sync Complete!\nBills: ${bills}\nOrders: ${preorders}\nUPI: ${upi}`);
+              Toast.show(`✅ Sync Complete!\nBills: ${bills} | Orders: ${preorders} | UPI: ${upi}`, { duration: Toast.durations.LONG, position: Toast.positions.TOP + 40, backgroundColor: '#10b981', textColor: '#fff' });
               if (activeTab === 'daily') loadDailyReport();
               else if (activeTab === 'monthly') loadMonthlyReport();
-            } else Alert.alert('Sync Failed', result.error);
-          } catch (e) { Alert.alert('Error', e.message); }
+            } else Toast.show(`Sync Failed: ${result.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
+          } catch (e) { Toast.show(`Error: ${e.message}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' }); }
       }}
     ]);
   };
@@ -225,7 +226,7 @@ export default function ReportsScreen({ navigation }) {
             if (result.firebaseId) await deleteRemoteItem('bills', result.firebaseId);
             if (activeTab === 'daily') loadDailyReport();
             else if (activeTab === 'monthly') loadMonthlyReport();
-          } else Alert.alert('Error', result.error);
+          } else Toast.show(`Error: ${result.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       }},
     ]);
   };
@@ -290,11 +291,11 @@ export default function ReportsScreen({ navigation }) {
           allData: data
         });
 
-    } catch (error) { Alert.alert('Error', 'Failed to load feedback data'); }
+    } catch (error) { Toast.show('Error: Failed to load feedback data', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' }); }
   };
 
   const handleBirthdayWish = async (name, mobile) => {
-    if (!mobile) return Alert.alert('No Mobile', 'Customer mobile not found');
+    if (!mobile) return Toast.show('No Mobile: Customer mobile not found', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#f59e0b', textColor: '#fff' });
     
     try {
       // 1. Clean the number: Remove all non-numeric characters
@@ -308,7 +309,7 @@ export default function ReportsScreen({ navigation }) {
         else if (phone.length > 10 && phone.startsWith('0')) phone = '91' + phone.substring(1);
         // If it's 12 digits (91...), it's fine.
       } else {
-        return Alert.alert('Invalid Number', `Mobile number '${mobile}' is too short.`);
+        return Toast.show(`Invalid Number: Mobile number '${mobile}' is too short.`, { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       }
 
       const msg = `🎂 Happy Birthday ${name} ji!\n\nTata Matching ki taraf se janma din ki hardik shubhechha! 🎉\n\nIs tour pe aap jo bhi kapda lenge, uska Astar FREE rahega! 🎁`;
@@ -319,10 +320,10 @@ export default function ReportsScreen({ navigation }) {
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Error', 'WhatsApp not installed or cannot handle this request.');
+        Toast.show('Error: WhatsApp not installed or cannot handle this request.', { duration: Toast.durations.LONG, position: Toast.positions.BOTTOM, backgroundColor: '#ef4444', textColor: '#fff' });
       }
     } catch (err) {
-      Alert.alert('Error', 'Could not open WhatsApp: ' + err.message);
+      Toast.show(`Error: Could not open WhatsApp: ${err.message}`, { duration: Toast.durations.LONG, position: Toast.positions.BOTTOM, backgroundColor: '#ef4444', textColor: '#fff' });
     }
   };
 

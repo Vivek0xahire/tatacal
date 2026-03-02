@@ -8,6 +8,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { savePreOrder, getPreOrders, completePreOrder, deletePreOrder, updatePreOrder, clearAllLocalPreorders } from '../utils/database';
 import { deleteRemoteItem } from '../utils/sync';
 
+import Toast from 'react-native-root-toast';
+
 import { COLORS } from '../constants/theme';
 
 // Sub-components
@@ -75,7 +77,12 @@ export default function PreOrderScreen({ navigation }) {
         setImages(prev => [...prev, result.assets[0].uri]);
       }
     } catch {
-      Alert.alert('Error', 'Could not open camera');
+      Toast.show('Error: Could not open camera', {
+         duration: Toast.durations.LONG,
+         position: Toast.positions.CENTER,
+         backgroundColor: '#ef4444',
+         textColor: '#fff'
+      });
     }
   };
 
@@ -94,7 +101,12 @@ export default function PreOrderScreen({ navigation }) {
         setImages(prev => [...prev, ...imageUris]);
       }
     } catch {
-      Alert.alert('Error', 'Could not open gallery');
+      Toast.show('Error: Could not open gallery', {
+         duration: Toast.durations.LONG,
+         position: Toast.positions.CENTER,
+         backgroundColor: '#ef4444',
+         textColor: '#fff'
+      });
     }
   };
 
@@ -133,7 +145,12 @@ export default function PreOrderScreen({ navigation }) {
 
   const handleSubmit = async () => {
     if (!clientName || !tokenNumber) {
-      Alert.alert('Error', 'Please enter Client Name and Token Amount');
+      Toast.show('Please enter Client Name and Token Amount', {
+         duration: Toast.durations.SHORT,
+         position: Toast.positions.CENTER,
+         backgroundColor: '#ef4444',
+         textColor: '#fff'
+      });
       return;
     }
 
@@ -153,11 +170,21 @@ export default function PreOrderScreen({ navigation }) {
     else res = await savePreOrder(data);
 
     if (res.success) {
-      Alert.alert('Success', `Order ${editingId ? 'Updated' : 'Saved'}!`);
+      Toast.show(`✅ Order ${editingId ? 'Updated' : 'Saved'}!`, {
+         duration: Toast.durations.SHORT,
+         position: Toast.positions.TOP + 40,
+         backgroundColor: '#10b981',
+         textColor: '#fff'
+      });
       cancelEdit();
       loadOrders();
     } else {
-      Alert.alert('Error', res.error);
+      Toast.show(`Error: ${res.error}`, {
+         duration: Toast.durations.LONG,
+         position: Toast.positions.CENTER,
+         backgroundColor: '#ef4444',
+         textColor: '#fff'
+      });
     }
   };
 
@@ -183,7 +210,12 @@ export default function PreOrderScreen({ navigation }) {
                    if (result.firebaseId) await deleteRemoteItem('preorders', result.firebaseId);
                    loadOrders();
                  } else {
-                   Alert.alert('Error', result.error);
+                   Toast.show(`Error: ${result.error}`, {
+                       duration: Toast.durations.LONG,
+                       position: Toast.positions.CENTER,
+                       backgroundColor: '#ef4444',
+                       textColor: '#fff'
+                   });
                  }
             }}
         ]
@@ -192,7 +224,12 @@ export default function PreOrderScreen({ navigation }) {
 
   const handleCall = useCallback((mobile) => {
     if (mobile) Linking.openURL(`tel:${mobile}`);
-    else Alert.alert('Error', 'No mobile number');
+    else Toast.show('Error: No mobile number', {
+         duration: Toast.durations.SHORT,
+         position: Toast.positions.CENTER,
+         backgroundColor: '#ef4444',
+         textColor: '#fff'
+    });
   }, []);
 
   const handleClearAll = () => {
@@ -202,7 +239,12 @@ export default function PreOrderScreen({ navigation }) {
         const res = await clearAllLocalPreorders();
         if (res.success) {
           setOrders([]);
-          Alert.alert('✅ Done', 'Sab preorders clear ho gaye!');
+          Toast.show('✅ Sab preorders clear ho gaye!', {
+               duration: Toast.durations.SHORT,
+               position: Toast.positions.TOP + 40,
+               backgroundColor: '#10b981',
+               textColor: '#fff'
+          });
         }
       }}
     ]);
@@ -210,7 +252,12 @@ export default function PreOrderScreen({ navigation }) {
 
   const handleWhatsApp = useCallback((item) => {
     if (!item.mobileNumber) {
-        Alert.alert('Error', 'No mobile number');
+        Toast.show('Error: No mobile number', {
+           duration: Toast.durations.SHORT,
+           position: Toast.positions.CENTER,
+           backgroundColor: '#ef4444',
+           textColor: '#fff'
+        });
         return;
     }
     let phone = item.mobileNumber.replace(/[^\d]/g, '');

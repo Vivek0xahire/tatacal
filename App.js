@@ -9,6 +9,8 @@ import PreOrderScreen from './screens/PreOrderScreen';
 
 import { initDatabase } from './utils/database';
 import { registerBackgroundNotifications } from './utils/notifications';
+import { RootSiblingParent } from 'react-native-root-siblings';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 const Stack = createStackNavigator();
 
@@ -21,19 +23,21 @@ export default function App() {
   }, []);
 
   return (
-    <>
-      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
-      <NavigationContainer>
-        <Stack.Navigator
-          screenOptions={{
-            headerShown: false,
-          }}
-        >
-          <Stack.Screen name="Calculator" component={CalculatorScreen} />
-          <Stack.Screen name="Reports" component={ReportsScreen} />
-          <Stack.Screen name="PreOrder" component={PreOrderScreen} />
-        </Stack.Navigator>
-      </NavigationContainer>
-    </>
+    <SafeAreaProvider>
+      <RootSiblingParent>
+        <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+        <NavigationContainer>
+          <Stack.Navigator
+            screenOptions={{
+              headerShown: false,
+            }}
+          >
+            <Stack.Screen name="Calculator" component={CalculatorScreen} />
+            <Stack.Screen name="Reports" component={ReportsScreen} />
+            <Stack.Screen name="PreOrder" component={PreOrderScreen} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </RootSiblingParent>
+    </SafeAreaProvider>
   );
 }

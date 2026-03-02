@@ -5,6 +5,7 @@ import AppInput from '../AppInput';
 import AppButton from '../AppButton';
 import { COLORS } from '../../constants/theme';
 import CategoryModal from './CategoryModal';
+import Toast from 'react-native-root-toast';
 
 const QuickEntryCard = forwardRef(({ onAddItem, onAddNewCategory, categories }, ref) => {
   const [price, setPrice] = useState('');
@@ -25,7 +26,13 @@ const QuickEntryCard = forwardRef(({ onAddItem, onAddNewCategory, categories }, 
     const q = parseFloat(quantity);
 
     if (!p || !q) {
-      Alert.alert('Error', 'Please enter price and quantity');
+      Toast.show('Please enter price and quantity', {
+         duration: Toast.durations.SHORT,
+         position: Toast.positions.CENTER,
+         backgroundColor: '#ef4444',
+         textColor: '#fff',
+         shadow: true
+      });
       return;
     }
 

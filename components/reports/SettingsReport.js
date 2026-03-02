@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, Linking, LayoutAnimation, UIManager, Platform } from 'react-native';
+import Toast from 'react-native-root-toast';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -68,7 +69,7 @@ const WhatsAppSettingsGroup = React.memo(({
         variant="outline"
         style={{ marginTop: 10, backgroundColor: '#fff', borderColor: '#bfdbfe' }}
         textStyle={{ color: COLORS.primary }}
-        onPress={() => { Linking.openURL('whatsapp://app').catch(() => Alert.alert('Error', 'WhatsApp app nahi mili.')); }}
+        onPress={() => { Linking.openURL('whatsapp://app').catch(() => Toast.show('Error: WhatsApp app nahi mili.', { duration: Toast.durations.SHORT, position: Toast.positions.BOTTOM, backgroundColor: '#ef4444', textColor: '#fff' })); }}
       />
     </View>
 
@@ -308,15 +309,15 @@ export default function SettingsReport({
       if (activeTimePicker === 'morning') {
         setMorningTime(selectedDate);
         await saveAppSetting('notification_morning', timeVal);
-        Alert.alert('Saved', `Morning notification: ${hours}:${minutes}`);
+        Toast.show(`Saved: Morning notification at ${hours}:${minutes}`, { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
       } else if (activeTimePicker === 'midday') {
         setMiddayTime(selectedDate);
         await saveAppSetting('notification_midday', timeVal);
-        Alert.alert('Saved', `Mid-day notification: ${hours}:${minutes}`);
+        Toast.show(`Saved: Mid-day notification at ${hours}:${minutes}`, { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
       } else {
         setNotificationTime(selectedDate);
         await saveAppSetting('notification_time', timeVal);
-        Alert.alert('Saved', `Evening notification: ${hours}:${minutes}`);
+        Toast.show(`Saved: Evening notification at ${hours}:${minutes}`, { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
       }
     }
   };
@@ -327,7 +328,7 @@ export default function SettingsReport({
   };
 
   const testNotification = async (type) => {
-    Alert.alert('Testing...', 'Smart notification generate ho raha hai...');
+    Toast.show('Testing... Smart notification generate ho raha hai...', { duration: Toast.durations.SHORT, position: Toast.positions.BOTTOM, backgroundColor: '#3b82f6', textColor: '#fff' });
     let sent = false;
     switch (type) {
       case 'morning':
@@ -343,17 +344,17 @@ export default function SettingsReport({
         sent = await triggerDailyReportNotification(true);
     }
     if (!sent) {
-      Alert.alert('No Data', 'Data nahi mila ya notification fail ho gaya.');
+      Toast.show('No Data: Data nahi mila ya notification fail ho gaya.', { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#f59e0b', textColor: '#fff' });
     }
   };
 
   const handleSaveGroupSetting = async () => {
     if (!waGroupLink.trim()) {
-      Alert.alert('Error', 'Please paste a WhatsApp group invite link');
+      Toast.show('Please paste a WhatsApp group invite link', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       return;
     }
     if (!waGroupLink.trim().startsWith('https://chat.whatsapp.com/')) {
-      Alert.alert('Invalid Link', 'Please paste a valid WhatsApp group invite link.\nExample: https://chat.whatsapp.com/XXXXXXXXX');
+      Toast.show('Invalid Link: Please paste a valid WhatsApp group invite link.', { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       return;
     }
     const r1 = await saveAppSetting('wa_group_link', waGroupLink.trim());
@@ -361,9 +362,9 @@ export default function SettingsReport({
     if (r1.success && r2.success) {
       setSavedGroupLink(waGroupLink.trim());
       setSavedGroupName(waGroupName.trim() || 'My Group');
-      Alert.alert('✅ Saved!', 'WhatsApp group link has been saved.\nNew clients will be added to this group when bill is saved.');
+      Toast.show('✅ Saved! WhatsApp group link has been saved.', { duration: Toast.durations.SHORT, position: Toast.positions.TOP + 40, backgroundColor: '#10b981', textColor: '#fff' });
     } else {
-      Alert.alert('Error', 'Could not save settings');
+      Toast.show('Error: Could not save settings', { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
     }
   };
 
@@ -377,7 +378,7 @@ export default function SettingsReport({
           setSavedGroupName('');
           setWaGroupLink('');
           setWaGroupName('');
-          Alert.alert('Removed', 'Group link cleared.');
+          Toast.show('Removed: Group link cleared.', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
       }}
     ]);
   };
@@ -395,7 +396,7 @@ export default function SettingsReport({
   const testGroupLink = () => {
     if (savedGroupLink) {
       Linking.openURL(savedGroupLink).catch(() =>
-        Alert.alert('Error', 'Could not open WhatsApp')
+        Toast.show('Error: Could not open WhatsApp', { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' })
       );
     }
   };
@@ -415,13 +416,13 @@ export default function SettingsReport({
   };
 
   const handleAddWorker = async () => {
-    if (!newWorkerName.trim()) return Alert.alert('Error', 'Please enter a worker name');
+    if (!newWorkerName.trim()) return Toast.show('Error: Please enter a worker name', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
     const res = await addWorker(newWorkerName.trim());
     if (res.success) {
       setNewWorkerName('');
       loadWorkerList();
-      Alert.alert('Success', 'Worker added');
-    } else Alert.alert('Error', res.error);
+      Toast.show('Success: Worker added', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
+    } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
   };
 
   const handleDeleteWorker = async (id) => {
@@ -431,7 +432,7 @@ export default function SettingsReport({
           const res = await deleteWorker(id);
           if (res.success) {
             loadWorkerList();
-          } else Alert.alert('Error', res.error);
+          } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       }}
     ]);
   };
@@ -442,7 +443,7 @@ export default function SettingsReport({
   };
 
   const handleAddCategory = async () => {
-    if (!newCatName.trim() || !newCatPrices.trim()) return Alert.alert('Error', 'Naam aur Prices (comma separated) dono zaruri hain');
+    if (!newCatName.trim() || !newCatPrices.trim()) return Toast.show('Error: Naam aur Prices (comma separated) dono zaruri hain', { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
     try {
       if (editCategoryId) {
         const { updateCategory } = require('../../utils/database');
@@ -452,8 +453,8 @@ export default function SettingsReport({
           setNewCatPrices('');
           setEditCategoryId(null);
           loadCategoryList();
-          Alert.alert('Success', 'Category Update ho gayi');
-        } else Alert.alert('Error', res.error);
+          Toast.show('Success: Category Update ho gayi', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
+        } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       } else {
         const { addCategory } = require('../../utils/database');
         const res = await addCategory(newCatName.trim(), newCatPrices.trim());
@@ -461,10 +462,10 @@ export default function SettingsReport({
           setNewCatName('');
           setNewCatPrices('');
           loadCategoryList();
-          Alert.alert('Success', 'Category Add ho gayi');
-        } else Alert.alert('Error', res.error);
+          Toast.show('Success: Category Add ho gayi', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
+        } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       }
-    } catch(e) { Alert.alert('Wait', 'Category logic is loading...'); }
+    } catch(e) { Toast.show('Wait: Category logic is loading...', { duration: Toast.durations.SHORT, position: Toast.positions.BOTTOM, backgroundColor: '#f59e0b', textColor: '#fff' }); }
   };
 
   const handleEditCategory = (item) => {
