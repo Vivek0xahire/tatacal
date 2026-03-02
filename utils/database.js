@@ -135,6 +135,10 @@ export const initDatabase = async () => {
          await db.execAsync('ALTER TABLE preorders ADD COLUMN notificationId TEXT;');
          console.log('Added dueDate cols');
       }
+      if (!preCols.includes('amountPaid')) {
+         await db.execAsync('ALTER TABLE preorders ADD COLUMN amountPaid TEXT;');
+         console.log('Added amountPaid col');
+      }
       if (!preCols.includes('totalAmount')) {
          await db.execAsync('ALTER TABLE preorders ADD COLUMN totalAmount TEXT;');
          console.log('Added totalAmount col');
@@ -148,7 +152,7 @@ export const initDatabase = async () => {
       await db.execAsync('CREATE INDEX IF NOT EXISTS idx_preorder_status ON preorders(status);');
       await db.execAsync('CREATE INDEX IF NOT EXISTS idx_preorder_date ON preorders(dueDate);');
     } catch (e) {
-      console.log('Upgrade preorders error:', e);
+      console.log('Preorder upgrade error:', e);
     }
 
     // 5. Create App Settings table (Key-Value Store)
@@ -197,7 +201,17 @@ export const initDatabase = async () => {
       }
     } catch (e) {}
 
-    console.log('Database Initialized');
+    // Create Categories Table
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        prices TEXT NOT NULL,
+        isDefault INTEGER DEFAULT 0
+      );
+    `);
+
+    console.log('Database initialized successfully');
   } catch (error) {
     console.error('Database Init Error:', error);
   }
@@ -323,10 +337,10 @@ export const addWorker = async (name) => {
 
 export const getWorkers = async () => {
   try {
-    const workers = await db.getAllAsync('SELECT * FROM workers ORDER BY isDefault DESC, id DESC');
-    return { success: true, workers };
-  } catch (error) {
-    return { success: false, error: error.message };
+    const list = await db.getAllAsync('SELECT * FROM workers ORDER BY name ASC');
+    return { success: true, workers: list };
+  } catch (e) {
+    return { success: false, error: e.message };
   }
 };
 
@@ -592,6 +606,118 @@ export const getTopSellingPricesForDate = async (dateIsoString, limit = 5) => {
   }
 };
 
+// ==========================================
+// Get Top Selling Categories for Specific Date
+// ==========================================
+export const getTopSellingCategoriesForDate = async (dateIsoString, limit = 5) => {
+  try {
+    const searchStr = dateIsoString;
+
+    const bills = await db.getAllAsync(`SELECT items FROM bills WHERE date LIKE ?`, [`${searchStr}%`]);
+
+    const catMap = {};
+    bills.forEach(bill => {
+      const items = JSON.parse(bill.items);
+      items.forEach(item => {
+        const cat = item.name || 'Other';
+        if (!catMap[cat]) {
+          catMap[cat] = { category: cat, totalQuantity: 0, totalSales: 0 };
+        }
+        catMap[cat].totalQuantity += (parseFloat(item.quantity) || 0);
+        catMap[cat].totalSales += (parseFloat(item.amount) || 0);
+      });
+    });
+
+    const catGroups = Object.values(catMap)
+      .filter(c => c.totalQuantity > 0)
+      .sort((a, b) => b.totalSales - a.totalSales)
+      .slice(0, limit);
+
+    return { success: true, catGroups };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// ==========================================
+// Get Top Selling Categories for Month
+// ==========================================
+export const getTopSellingCategoriesForMonth = async (year, month, limit = 5) => {
+  try {
+    const formattedMonth = month.toString().padStart(2, '0');
+    const searchStr = `${year}-${formattedMonth}`;
+
+    const bills = await db.getAllAsync(`SELECT items FROM bills WHERE date LIKE ?`, [`${searchStr}%`]);
+
+    const catMap = {};
+    bills.forEach(bill => {
+      const items = JSON.parse(bill.items);
+      items.forEach(item => {
+        const cat = item.name || 'Other';
+        if (!catMap[cat]) {
+          catMap[cat] = { category: cat, totalQuantity: 0, totalSales: 0 };
+        }
+        catMap[cat].totalQuantity += (parseFloat(item.quantity) || 0);
+        catMap[cat].totalSales += (parseFloat(item.amount) || 0);
+      });
+    });
+
+    const catGroups = Object.values(catMap)
+      .filter(c => c.totalQuantity > 0)
+      .sort((a, b) => b.totalSales - a.totalSales)
+      .slice(0, limit);
+
+    return { success: true, catGroups };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// ==========================================
+// Get Top Selling Categories
+// ==========================================
+export const getTopSellingCategories = async (year, selectedMonths = []) => {
+  try {
+     let query = `SELECT items FROM bills WHERE date LIKE ?`;
+     let params = [`${year}-%`];
+
+     if (selectedMonths && selectedMonths.length > 0) {
+        const placeholders = selectedMonths.map(() => `date LIKE ?`).join(' OR ');
+        query = `SELECT items FROM bills WHERE (${placeholders})`;
+        params = selectedMonths.map(m => `${year}-${m}-%`);
+     }
+
+     const bills = await db.getAllAsync(query, params);
+     const catMap = {};
+
+     bills.forEach(bill => {
+       const items = JSON.parse(bill.items);
+       items.forEach(item => {
+         const catName = item.name || 'Other';
+         if (!catMap[catName]) {
+           catMap[catName] = {
+             category: catName,
+             totalQuantity: 0,
+             totalSales: 0
+           };
+         }
+         catMap[catName].totalQuantity += (parseFloat(item.quantity) || 0);
+         catMap[catName].totalSales += (parseFloat(item.amount) || 0);
+       });
+     });
+
+     // Filter out 0 quantities, then sort by sales descending
+     const catGroups = Object.values(catMap)
+       .filter(c => c.totalQuantity > 0)
+       .sort((a, b) => b.totalSales - a.totalSales)
+       .slice(0, 10); // Show top 10
+
+     return { success: true, catGroups };
+  } catch (error) {
+     return { success: false, error: error.message };
+  }
+};
+
 
 // ==========================================
 // Get Customers with Mobile (For Marketing)
@@ -737,6 +863,34 @@ export const savePreOrder = async (data) => {
   }
 };
 
+export const addPreOrder = async (data) => {
+  try {
+    const uid = uuid.v4();
+    const isSynced = 0;
+    const itemsJson = typeof data.items === 'string' ? data.items : JSON.stringify(data.items);
+    
+    // Convert current amount fields using || to handle empty string as valid numbers
+    const finalAmountVal = parseFloat(data.totalAmount) || 0;
+    const paidAmountVal = parseFloat(data.amountPaid) || 0;
+
+    await db.runAsync(
+      `INSERT INTO preorders (
+        clientName, mobileNumber, items, totalQuantity, 
+        tokenNumber, status, orderDate, firebaseId, isSynced, dueDate,
+        totalAmount, amountPaid
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.clientName, data.mobileNumber || '', itemsJson, data.totalQuantity,
+        data.tokenNumber, 'Pending', new Date().toISOString(), uid, isSynced, data.dueDate || '',
+        finalAmountVal.toString(), paidAmountVal.toString()
+      ]
+    );
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
 export const getPreOrders = async (status = 'All') => {
   try {
     let query = 'SELECT * FROM preorders ORDER BY id DESC';
@@ -775,12 +929,51 @@ export const completePreOrder = async (id) => {
 
 export const deletePreOrder = async (id) => {
   try {
-    const order = await db.getFirstAsync('SELECT * FROM preorders WHERE id = ?', [id]);
+    const list = await db.getAllAsync('SELECT notificationId FROM preorders WHERE id = ?', [id]);
+    const notifId = list[0]?.notificationId;
+
     await db.runAsync('DELETE FROM preorders WHERE id = ?', [id]);
-    return { success: true, firebaseId: order?.firebaseId };
+    return { success: true, notificationId: notifId };
   } catch (error) {
-    console.error('Delete PreOrder Error:', error);
     return { success: false, error: error.message };
+  }
+};
+
+// --- CATEGORIES ---
+
+export const getCategories = async () => {
+  try {
+    const list = await db.getAllAsync('SELECT * FROM categories ORDER BY id DESC');
+    return { success: true, categories: list };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+};
+
+export const updateCategory = async (id, name, prices) => {
+  try {
+    await db.runAsync('UPDATE categories SET name = ?, prices = ? WHERE id = ?', [name, prices, id]);
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+};
+
+export const addCategory = async (name, prices) => {
+  try {
+    await db.runAsync('INSERT INTO categories (name, prices) VALUES (?, ?)', [name, prices]);
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+};
+
+export const deleteCategory = async (id) => {
+  try {
+    await db.runAsync('DELETE FROM categories WHERE id = ?', [id]);
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.message };
   }
 };
 
@@ -973,17 +1166,36 @@ export const getDashboardData = async (year, selectedMonths) => {
     }));
 
     const priceMap = {};
+    const catMap = {}; // NEW - Category Analytics
+
     bills.forEach(bill => {
       bill.items.forEach(item => {
+        // Price Mapping
         const p = item.price;
         if (!priceMap[p]) priceMap[p] = { qty: 0, revenue: 0 };
         priceMap[p].qty += item.quantity;
         priceMap[p].revenue += item.amount;
+        
+        // Category Mapping
+        const c = item.name || 'Other';
+        if (!catMap[c]) catMap[c] = { qty: 0, revenue: 0 };
+        catMap[c].qty += item.quantity;
+        catMap[c].revenue += item.amount;
       });
     });
+
     const pricePerformance = Object.entries(priceMap)
       .map(([price, data]) => ({
          price: parseFloat(price),
+         qty: data.qty,
+         revenue: data.revenue
+      }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 10);
+
+    const categoryPerformance = Object.entries(catMap)
+      .map(([category, data]) => ({
+         category,
          qty: data.qty,
          revenue: data.revenue
       }))
@@ -1054,6 +1266,7 @@ export const getDashboardData = async (year, selectedMonths) => {
         trendData,
         dayWiseData,
         pricePerformance,
+        categoryPerformance,
         workerPerformance,
         loyalty: { new: newCustomers, returning: returningCustomers },
         forecast

@@ -54,7 +54,10 @@ const BillItem = React.memo(({ bill, onPress, onDelete, onCall, hideFinancials }
             <Text style={[styles.expandedHeader, { marginTop: 8 }]}>Item Details:</Text>
             {bill.items.map((item, i) => (
               <View key={i} style={styles.itemRow}>
-                <Text style={styles.itemTextDetail}>{i + 1}. {item.quantity} {item.unit} x {renderVal(item.price)}</Text>
+                <View>
+                   <Text style={styles.itemTextDetail}>{i + 1}. {item.quantity} {item.unit} x {renderVal(item.price)}</Text>
+                   {item.name && <Text style={{fontSize: 11, color: COLORS.textSecondary, marginLeft: 16}}>{item.name}</Text>}
+                </View>
                 <Text style={styles.itemAmountDetail}>{renderVal(item.amount)}</Text>
               </View>
             ))}

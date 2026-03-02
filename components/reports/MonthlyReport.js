@@ -10,7 +10,7 @@ import { COLORS } from '../../constants/theme';
 
 export default function MonthlyReport({
   monthlyYear, setMonthlyYear, monthlyMonth, setMonthlyMonth, loadMonthlyReport,
-  monthlyData, monthlyChartData, priceGroupsData,
+  monthlyData, monthlyChartData, priceGroupsData, monthlyCategoryGroupsData,
   toggleExpand, expandedBillId, handleDeleteBill, hideFinancials
 }) {
   const renderVal = (v, decimals = 0) => hideFinancials === 'yes' ? '***' : v.toFixed(decimals);
@@ -106,6 +106,23 @@ export default function MonthlyReport({
                   <View style={styles.priceDetails}>
                     <Text style={styles.priceStats}>{group.totalQuantity.toFixed(2)} units</Text>
                     <Text style={styles.priceSales}>₹{renderVal(group.totalSales)}</Text>
+                  </View>
+                </View>
+              ))}
+            </AppCard>
+          )}
+
+          {monthlyCategoryGroupsData && monthlyCategoryGroupsData.length > 0 && (
+            <AppCard>
+              <Text style={styles.label}>Top Categories</Text>
+              {monthlyCategoryGroupsData.map((group, index) => (
+                <View key={index} style={styles.priceGroupRow}>
+                  <View style={[styles.priceBadge, {backgroundColor: '#d1fae5'}]}>
+                    <Text style={[styles.priceText, {color: '#059669', fontSize: 13}]} numberOfLines={1}>{group.category}</Text>
+                  </View>
+                  <View style={styles.priceDetails}>
+                    <Text style={styles.priceStats}>{group.totalQuantity.toFixed(2)} units</Text>
+                    <Text style={[styles.priceSales, {color: '#059669'}]}>₹{renderVal(group.totalSales)}</Text>
                   </View>
                 </View>
               ))}

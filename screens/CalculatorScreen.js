@@ -27,7 +27,7 @@ import * as Haptics from 'expo-haptics';
 import QRCode from 'react-native-qrcode-svg';
 import * as Speech from 'expo-speech';
 import * as Contacts from 'expo-contacts';
-import { saveBill, initDatabase, getUpiIds, getWorkers } from '../utils/database';
+import { saveBill, initDatabase, getUpiIds, getWorkers, getCategories, addCategory, getAppSetting } from '../utils/database';
 import { syncData } from '../utils/sync';
 import { printThermalReceipt } from '../utils/printer';
 
@@ -47,11 +47,10 @@ export default function CalculatorScreen({ navigation }) {
   const [shopUpiId, setShopUpiId] = useState(''); 
   const [availableUpiIds, setAvailableUpiIds] = useState([]);
   const [items, setItems] = useState([]);
-  const [totalQty, setTotalQty] = useState(0);
-  const [totalAmount, setTotalAmount] = useState(0);
   const [finalAmount, setFinalAmount] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [workerName, setWorkerName] = useState('');
+  const [categories, setCategories] = useState([]);
 
   // Contact Picker State
   const [showContactModal, setShowContactModal] = useState(false);
@@ -86,15 +85,14 @@ export default function CalculatorScreen({ navigation }) {
     syncData();
   }, []);
 
-  useEffect(() => {
+  const { totalQty, totalAmount } = useMemo(() => {
     let qty = 0;
     let amt = 0;
-    items.forEach(item => {
-      qty += item.quantity;
-      amt += item.amount;
-    });
-    setTotalQty(qty);
-    setTotalAmount(amt);
+    for (let i = 0; i < items.length; i++) {
+      qty += items[i].quantity;
+      amt += items[i].amount;
+    }
+    return { totalQty: qty, totalAmount: amt };
   }, [items]);
 
   const loadConfig = async () => {
@@ -112,6 +110,14 @@ export default function CalculatorScreen({ navigation }) {
       const defWorker = workerRes.workers.find(w => w.isDefault) || workerRes.workers[0];
       setWorkerName(defWorker.name);
     }
+
+    // Load categories
+    try {
+      const catRes = await getCategories();
+      if (catRes.success) {
+        setCategories(catRes.categories.length > 0 ? catRes.categories : ['Plain Fabric', 'Printed Fabric', 'Matching', 'Other']);
+      }
+    } catch (e) { console.log('Category Load Error', e); }
   };
 
   useFocusEffect(
@@ -123,6 +129,15 @@ export default function CalculatorScreen({ navigation }) {
   const addItem = useCallback((newItem) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setItems(prev => [...prev, newItem]);
+  }, []);
+
+  const handleAddNewCategory = useCallback(async (name, price) => {
+    try {
+      const res = await addCategory(name, price);
+      if (res.success) {
+         loadConfig(); // Reload to fetch the new category
+      }
+    } catch (e) { console.log('Add Category Error', e); }
   }, []);
 
 
@@ -364,7 +379,8 @@ export default function CalculatorScreen({ navigation }) {
   const shareOnWhatsApp = (client, mobile, billItems, total) => {
     let msg = `🛍️ *Tata Matching Center*\n📄 *Bill Receipt*\n👤 Customer: ${client}\n📅 Date: ${new Date().toLocaleDateString('en-IN')}\n--------------------------------\n`;
     billItems.forEach((item, index) => {
-      msg += `${index + 1}. *${item.quantity} ${item.unit}* x ₹${item.price} = ₹${item.amount.toFixed(2)}\n`;
+      const cat = item.name ? `[${item.name}] ` : '';
+      msg += `${index + 1}. ${cat}*${item.quantity} ${item.unit}* x ₹${item.price} = ₹${item.amount.toFixed(2)}\n`;
     });
     msg += `--------------------------------\n💰 *Grand Total: ₹${total.toFixed(2)}*\n--------------------------------\n\n🙏 *Tata Matching me aane ke liye shukriya!*\n✨ Kripya new fabric status dekhne ke liye hamara number save kijiye.\n\n⭐ *Rate your experience:*\nHamein aur behtar banane ke liye ye form bharein:\nhttps://docs.google.com/forms/d/e/1FAIpQLSfNckqHtlNaSTt7QK6H4kaGYA2mUcU9GWnFQDHu0KbWfM-kbw/viewform?usp=pp_url&entry.197481412=${encodeURIComponent(client)}${mobile ? `&entry.1093752390=${encodeURIComponent(mobile)}` : ''}\n\nReply with 1-5 stars ⭐`;
 
@@ -494,7 +510,9 @@ export default function CalculatorScreen({ navigation }) {
           />
           <QuickEntryCard 
             ref={quickEntryRef} 
-            onAddItem={addItem} 
+            onAddItem={addItem}
+            onAddNewCategory={handleAddNewCategory}
+            categories={categories}
           />
           <AppCard style={{ marginBottom: items.length > 0 ? 0 : 16, borderBottomLeftRadius: items.length > 0 ? 0 : 16, borderBottomRightRadius: items.length > 0 ? 0 : 16 }}>
             <View style={styles.cardHeaderRow}>
@@ -522,7 +540,7 @@ export default function CalculatorScreen({ navigation }) {
             >
               <View style={{ flex: 1, paddingVertical: 12, paddingHorizontal: 16 }}>
                 <Text style={styles.itemText}>{item.quantity} {item.unit} x ₹{item.price}</Text>
-                <Text style={styles.itemSubText}>Ref: {index + 1}</Text>
+                <Text style={styles.itemSubText}>{item.name ? item.name : `Ref: ${index + 1}`}</Text>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 16 }}>
                 <Text style={styles.itemAmount}>₹{item.amount.toFixed(2)}</Text>

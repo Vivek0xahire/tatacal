@@ -46,10 +46,11 @@ export const printThermalReceipt = async (billObj, shopUpiId = '') => {
     const unit = (item.unit || 'm').toLowerCase();
     const rate = `${parseFloat(item.price)}`;
     const amt = `${item.amount.toFixed(0)}`;
+    const cat = item.name ? ` <div style="font-size: 8px; color: #555;">[${item.name}]</div>` : '';
 
     itemsHtml += `
       <tr>
-        <td class="td-item">${qty} ${unit}</td>
+        <td class="td-item">${qty} ${unit}${cat}</td>
         <td class="td-rate">×${rate}</td>
         <td class="td-amt">${amt}</td>
       </tr>`;

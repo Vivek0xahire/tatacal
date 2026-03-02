@@ -17,7 +17,8 @@ import DashboardReport from '../components/reports/DashboardReport';
 import { 
   getDailyReport, getMonthlyReport, getTopBuyers, deleteBill, 
   getDailySalesForMonth, getCustomersWithMobile, getTopSellingPrices, getTopSellingPricesForDate,
-  addUpiId, getUpiIds, deleteUpiId, setDefaultUpiId, getDashboardData, getAppSetting 
+  addUpiId, getUpiIds, deleteUpiId, setDefaultUpiId, getDashboardData, getAppSetting,
+  getTopSellingCategoriesForDate, getTopSellingCategoriesForMonth
 } from '../utils/database';
 import { syncData, deleteRemoteItem } from '../utils/sync';
 import { COLORS } from '../constants/theme';
@@ -82,7 +83,9 @@ export default function ReportsScreen({ navigation }) {
   const [topBuyersData, setTopBuyersData] = useState(null);
   const [monthlyChartData, setMonthlyChartData] = useState(null);
   const [priceGroupsData, setPriceGroupsData] = useState(null);
+  const [monthlyCategoryGroupsData, setMonthlyCategoryGroupsData] = useState(null);
   const [dailyPriceGroupsData, setDailyPriceGroupsData] = useState(null);
+  const [dailyCategoryGroupsData, setDailyCategoryGroupsData] = useState(null);
   const [marketingData, setMarketingData] = useState(null);
   const [feedbackData, setFeedbackData] = useState(null); 
   const [selectedReview, setSelectedReview] = useState(null);
@@ -125,6 +128,8 @@ export default function ReportsScreen({ navigation }) {
         setDailyData(result);
         const priceResult = await getTopSellingPricesForDate(dailyDate, 5);
         if (priceResult.success) setDailyPriceGroupsData(priceResult.priceGroups);
+        const catResult = await getTopSellingCategoriesForDate(dailyDate, 5);
+        if (catResult.success) setDailyCategoryGroupsData(catResult.catGroups);
       } else throw new Error(result.error);
     } catch (error) { Alert.alert('Error', error.message || 'Failed to load report'); }
   };
@@ -138,6 +143,8 @@ export default function ReportsScreen({ navigation }) {
         if (chartResult.success) setMonthlyChartData(chartResult.chartData);
         const priceResult = await getTopSellingPrices(monthlyYear, monthlyMonth, 5);
         if (priceResult.success) setPriceGroupsData(priceResult.priceGroups);
+        const catResult = await getTopSellingCategoriesForMonth(monthlyYear, monthlyMonth, 5);
+        if (catResult.success) setMonthlyCategoryGroupsData(catResult.catGroups);
       } else throw new Error(result.error);
     } catch (error) { Alert.alert('Error', error.message || 'Failed to load report'); }
   };
@@ -555,7 +562,9 @@ export default function ReportsScreen({ navigation }) {
                 <DailyReport 
                   dailyDate={dailyDate} setDailyDate={setDailyDate} 
                   loadDailyReport={loadDailyReport} dailyData={dailyData} 
-                  dailyPriceGroupsData={dailyPriceGroupsData} toggleExpand={toggleExpand} 
+                  dailyPriceGroupsData={dailyPriceGroupsData}
+                  dailyCategoryGroupsData={dailyCategoryGroupsData}
+                  toggleExpand={toggleExpand} 
                   expandedBillId={expandedBillId} handleDeleteBill={handleDeleteBill} 
                   hideFinancials={hideFinancials}
                 />
@@ -566,6 +575,7 @@ export default function ReportsScreen({ navigation }) {
                   monthlyMonth={monthlyMonth} setMonthlyMonth={setMonthlyMonth}
                   loadMonthlyReport={loadMonthlyReport} monthlyData={monthlyData}
                   monthlyChartData={monthlyChartData} priceGroupsData={priceGroupsData}
+                  monthlyCategoryGroupsData={monthlyCategoryGroupsData}
                   toggleExpand={toggleExpand} expandedBillId={expandedBillId}
                   handleDeleteBill={handleDeleteBill}
                   hideFinancials={hideFinancials}

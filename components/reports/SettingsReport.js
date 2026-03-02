@@ -235,6 +235,12 @@ export default function SettingsReport({
   const [autoSaveContact, setAutoSaveContact] = useState('yes'); // "yes" or "no"
   const [hideFinancials, setHideFinancials] = useState('no'); // "yes" or "no"
 
+  // ─── Category Setting State ───
+  const [categoryList, setCategoryList] = useState([]);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatPrices, setNewCatPrices] = useState('');
+  const [editCategoryId, setEditCategoryId] = useState(null);
+
   // ─── Worker Setting State ───
   const [workerList, setWorkerList] = useState([]);
   const [newWorkerName, setNewWorkerName] = useState('');
@@ -275,6 +281,9 @@ export default function SettingsReport({
 
     // Fetch Workers List
     loadWorkerList();
+
+    // Fetch Categories
+    loadCategoryList();
 
     // Setup date objects for time pickers
     const setupTime = (str, fallbackH, fallbackM) => {
@@ -396,6 +405,15 @@ export default function SettingsReport({
     if (res.success) setWorkerList(res.workers);
   };
 
+  const loadCategoryList = async () => {
+    try {
+      // NOTE: getCategories needs to be imported and defined in database.js
+      const { getCategories } = require('../../utils/database');
+      const res = await getCategories();
+      if (res.success) setCategoryList(res.categories);
+    } catch(e) {}
+  };
+
   const handleAddWorker = async () => {
     if (!newWorkerName.trim()) return Alert.alert('Error', 'Please enter a worker name');
     const res = await addWorker(newWorkerName.trim());
@@ -421,6 +439,57 @@ export default function SettingsReport({
   const handleSetDefaultWorker = async (id) => {
     const res = await setDefaultWorker(id);
     if (res.success) loadWorkerList();
+  };
+
+  const handleAddCategory = async () => {
+    if (!newCatName.trim() || !newCatPrices.trim()) return Alert.alert('Error', 'Naam aur Prices (comma separated) dono zaruri hain');
+    try {
+      if (editCategoryId) {
+        const { updateCategory } = require('../../utils/database');
+        const res = await updateCategory(editCategoryId, newCatName.trim(), newCatPrices.trim());
+        if (res.success) {
+          setNewCatName('');
+          setNewCatPrices('');
+          setEditCategoryId(null);
+          loadCategoryList();
+          Alert.alert('Success', 'Category Update ho gayi');
+        } else Alert.alert('Error', res.error);
+      } else {
+        const { addCategory } = require('../../utils/database');
+        const res = await addCategory(newCatName.trim(), newCatPrices.trim());
+        if (res.success) {
+          setNewCatName('');
+          setNewCatPrices('');
+          loadCategoryList();
+          Alert.alert('Success', 'Category Add ho gayi');
+        } else Alert.alert('Error', res.error);
+      }
+    } catch(e) { Alert.alert('Wait', 'Category logic is loading...'); }
+  };
+
+  const handleEditCategory = (item) => {
+    setEditCategoryId(item.id);
+    setNewCatName(item.name);
+    setNewCatPrices(item.prices);
+  };
+  
+  const handleCancelEditCategory = () => {
+    setEditCategoryId(null);
+    setNewCatName('');
+    setNewCatPrices('');
+  };
+
+  const handleDeleteCategory = async (id) => {
+    Alert.alert('Delete', 'Are you sure?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => {
+         try {
+           const { deleteCategory } = require('../../utils/database');
+           const res = await deleteCategory(id);
+           if (res.success) loadCategoryList();
+         } catch(e) {}
+      }}
+    ]);
   };
 
   return (
@@ -515,6 +584,88 @@ export default function SettingsReport({
             handleSetDefaultWorker={handleSetDefaultWorker}
             handleDeleteWorker={handleDeleteWorker}
           />
+        )}
+      </AppCard>
+
+      {/* ─── Manage Categories (Prices) ─── */}
+      <AppCard>
+        <TouchableOpacity onPress={() => toggleSection('categories')} style={styles.accordionHeader}>
+          <Text style={[styles.label, { marginBottom: 0 }]}>🛒 Manage Item Categories & Prices</Text>
+          <Text style={styles.accordionIcon}>{expandedSection === 'categories' ? '▲' : '▼'}</Text>
+        </TouchableOpacity>
+
+        {expandedSection === 'categories' && (
+          <View style={{ paddingTop: 16 }}>
+            <Text style={styles.hint}>
+               Calculator me auto-select ke liye category aur prices dalein. Ex: Plain Fabric - 25, 30, 45
+            </Text>
+            <AppInput placeholder="Category Name (e.g. Plain Fabric)" value={newCatName} onChangeText={setNewCatName} />
+            <AppInput placeholder="Prices, comma separated (e.g. 25, 35, 100)" value={newCatPrices} onChangeText={setNewCatPrices} keyboardType="numbers-and-punctuation" style={{marginTop: 8}} />
+            <View style={{flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 16}}>
+               <AppButton title={editCategoryId ? "Update Category" : "Add Category"} variant="primary" onPress={handleAddCategory} style={{flex: 2}} />
+               {editCategoryId && (
+                 <AppButton title="Cancel" variant="outline" onPress={handleCancelEditCategory} style={{flex: 1}} />
+               )}
+            </View>
+
+            {categoryList.map((item, index) => (
+              <View key={item.id || index} style={{
+                 flexDirection: 'row', 
+                 justifyContent: 'space-between', 
+                 alignItems: 'center', 
+                 backgroundColor: '#ffffff', 
+                 padding: 16, 
+                 borderRadius: 16, 
+                 marginBottom: 12, 
+                 borderWidth: 1, 
+                 borderColor: '#e2e8f0',
+                 shadowColor: '#000',
+                 shadowOpacity: 0.04,
+                 shadowRadius: 6,
+                 elevation: 2,
+                 borderLeftWidth: 5,
+                 borderLeftColor: COLORS.primary
+              }}>
+                <View style={{flex: 1}}>
+                  <Text style={{fontSize: 16, fontWeight: '800', color: COLORS.text, marginBottom: 8}}>{item.name}</Text>
+                  <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 6}}>
+                    {item.prices.split(',').filter(p => p.trim() !== '').map((p, i) => (
+                      <View key={i} style={{backgroundColor: '#f1f5f9', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#e2e8f0'}}>
+                        <Text style={{fontSize: 12, color: '#475569', fontWeight: '700'}}>₹{p.trim()}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+                <View style={{flexDirection: 'row', marginLeft: 12}}>
+                  <TouchableOpacity 
+                     onPress={() => handleEditCategory(item)} 
+                     style={{
+                        backgroundColor: '#e0f2fe', 
+                        width: 36,
+                        height: 36,
+                        borderRadius: 18, 
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 6
+                     }}>
+                    <Text style={{color: '#0284c7', fontSize: 16}}>✏️</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity 
+                     onPress={() => handleDeleteCategory(item.id)} 
+                     style={{
+                        backgroundColor: '#fee2e2', 
+                        width: 36,
+                        height: 36,
+                        borderRadius: 18, 
+                        alignItems: 'center',
+                        justifyContent: 'center' 
+                     }}>
+                    <Text style={{color: '#ef4444', fontSize: 16}}>🗑️</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+          </View>
         )}
       </AppCard>
 

@@ -4,11 +4,16 @@ import AppCard from '../AppCard';
 import AppInput from '../AppInput';
 import AppButton from '../AppButton';
 import { COLORS } from '../../constants/theme';
+import CategoryModal from './CategoryModal';
 
-const QuickEntryCard = forwardRef(({ onAddItem }, ref) => {
+const QuickEntryCard = forwardRef(({ onAddItem, onAddNewCategory, categories }, ref) => {
   const [price, setPrice] = useState('');
   const [quantity, setQuantity] = useState('');
-  const [unit, setUnit] = useState('meter');
+  const [unit, setUnit] = useState('meter'); // To be set via settings
+  
+  // Category Selection State
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [tempItem, setTempItem] = useState(null);
 
   const priceRef = useRef(null);
   const quantityRef = useRef(null);
@@ -24,11 +29,21 @@ const QuickEntryCard = forwardRef(({ onAddItem }, ref) => {
       return;
     }
 
-    onAddItem({ price: p, quantity: q, unit, amount: p * q });
-    setPrice('');
-    setQuantity('');
-    setTimeout(() => priceRef.current?.focus(), 100);
-  }, [price, quantity, unit, onAddItem]);
+    setTempItem({ price: p, quantity: q, unit, amount: p * q });
+    Keyboard.dismiss(); // Hide keyboard to show modal clearly
+    setShowCategoryModal(true);
+  }, [price, quantity, unit]);
+
+  const handleCategorySelected = (categoryName) => {
+    setShowCategoryModal(false);
+    if (tempItem) {
+      onAddItem({ ...tempItem, name: categoryName });
+      setPrice('');
+      setQuantity('');
+      setTempItem(null);
+      setTimeout(() => priceRef.current?.focus(), 150);
+    }
+  };
 
   useImperativeHandle(ref, () => ({
     focusPrice: () => priceRef.current?.focus(),
@@ -76,27 +91,16 @@ const QuickEntryCard = forwardRef(({ onAddItem }, ref) => {
         </View>
       </View>
 
-      <View style={styles.row}>
+      {/* Replaced Unit Toggle with Category Modal invocation */}
+      <View style={[styles.row, { justifyContent: 'flex-end' }]}>
          <View style={{ flex: 1, marginRight: 8 }}>
-             <Text style={[styles.smallLabel, { marginBottom: 8 }]}>Unit</Text>
-             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
-               {['meter', 'foot', 'piece', 'yard'].map((u) => (
-                 <AppButton
-                   key={u}
-                   title={u}
-                   variant={unit === u ? 'primary' : 'outline'}
-                   onPress={() => setUnit(u)}
-                   style={{ 
-                     flex: 1, 
-                     minWidth: 60, 
-                     paddingVertical: 8, 
-                     paddingHorizontal: 0,
-                     backgroundColor: unit === u ? COLORS.primary : COLORS.background 
-                   }}
-                   textStyle={{ fontSize: 12 }}
-                 />
-               ))}
-             </View>
+            {/* Unit options removed to free up space. Will use default meter for now. */}
+            <AppButton 
+               title="↓ Hide Keypad" 
+               variant="ghost" 
+               onPress={Keyboard.dismiss} 
+               style={{ marginTop: 8 }}
+            />
          </View>
          <View style={{ flex: 1, marginLeft: 8 }}>
             <Text style={styles.smallLabel}>Amount</Text>
@@ -106,12 +110,18 @@ const QuickEntryCard = forwardRef(({ onAddItem }, ref) => {
          </View>
       </View>
       
-      <AppButton 
-         title="↓ Hide Keypad" 
-         variant="ghost" 
-         onPress={Keyboard.dismiss} 
-         style={{ marginTop: 8 }}
-      />
+       {showCategoryModal && (
+         <CategoryModal 
+           visible={showCategoryModal} 
+           amount={`₹${amount.toFixed(2)}`}
+           price={price}
+           categoriesFull={categories}
+           onSelectCategory={handleCategorySelected}
+           onAddNewCategory={onAddNewCategory}
+           onClose={() => setShowCategoryModal(false)}
+         />
+      )}
+
     </AppCard>
   );
 });

@@ -353,7 +353,34 @@ export default function DashboardReport({
             })}
         </AppCard>
 
-        <View style={{height: 100}} /> 
+         {/* 8. Top Categories Table */}
+         {dashboardData.categoryPerformance && dashboardData.categoryPerformance.length > 0 && (
+           <AppCard style={[styles.card, { marginHorizontal: 16 }]}>
+               <Text style={styles.cardTitle}>📦 Top Categories</Text>
+               <View style={styles.tableHead}>
+                  <Text style={[styles.th, {flex: 1.5}]}>Category Name</Text>
+                  <Text style={[styles.th, {flex: 1, textAlign: 'center'}]}>Vol (Qty)</Text>
+                  <Text style={[styles.th, {flex: 1.5, textAlign: 'right'}]}>Revenue</Text>
+               </View>
+               
+               {dashboardData.categoryPerformance.map((cat, i) => {
+                  const maxRev = dashboardData.categoryPerformance[0].revenue;
+                  const widthPercent = maxRev > 0 ? (cat.revenue / maxRev) * 100 : 0;
+                  return (
+                    <View key={i} style={styles.tableRow}>
+                       <View style={{flex: 1.5, paddingRight: 8}}>
+                          <Text style={{fontWeight: '700', color: COLORS.text, fontSize: 13}} numberOfLines={1}>{cat.category}</Text>
+                          <View style={{width: `${widthPercent}%`, height:4, backgroundColor:'#10b981', borderRadius:2, marginTop:4}}/>
+                       </View>
+                       <Text style={[styles.td, {flex: 1, textAlign: 'center'}]}>{Math.round(cat.qty)}</Text>
+                       <Text style={[styles.td, {flex: 1.5, textAlign: 'right', fontWeight: 'bold', color: '#10b981'}]}>{renderValue(cat.revenue.toFixed(0))}</Text>
+                    </View>
+                  )
+               })}
+           </AppCard>
+         )}
+
+         <View style={{height: 100}} /> 
       </>
       ) : (
         <Text style={styles.loadingText}>Tap Refresh to load data...</Text>
