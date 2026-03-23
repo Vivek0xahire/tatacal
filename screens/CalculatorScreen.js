@@ -30,7 +30,10 @@ import Toast from 'react-native-root-toast';
 import * as Contacts from 'expo-contacts';
 import { saveBill, initDatabase, getUpiIds, getWorkers, getCategories, addCategory, getAppSetting } from '../utils/database';
 import { syncData } from '../utils/sync';
+import UpgradeModal from '../components/UpgradeModal';
 import { printThermalReceipt } from '../utils/printer';
+
+import { getShopDataLocal } from '../utils/shopStorage';
 
 // Reusable Components & Theme
 import AppButton from '../components/AppButton';
@@ -56,6 +59,8 @@ export default function CalculatorScreen({ navigation }) {
   const [categories, setCategories] = useState([]);
   const [heldBills, setHeldBills] = useState([]);
   const [showSplitPayment, setShowSplitPayment] = useState(false);
+  const [shopProfile, setShopProfile] = useState(null);
+  const [upgradeModalVisible, setUpgradeModalVisible] = useState(false);
 
   // Contact Picker State
   const [showContactModal, setShowContactModal] = useState(false);
@@ -102,6 +107,10 @@ export default function CalculatorScreen({ navigation }) {
   }, [items]);
 
   const loadConfig = async () => {
+    // Load Shop Profile from Async Storage
+    const profile = await getShopDataLocal();
+    if (profile) setShopProfile(profile);
+
     // Load UPI
     const res = await getUpiIds();
     if (res.success && res.ids.length > 0) {
@@ -248,12 +257,13 @@ export default function CalculatorScreen({ navigation }) {
        const isNameProvided = name && name.trim().length > 0;
        
        const amountSpeak = parseFloat(amountVal).toFixed(0) == amountVal ? amountVal : parseFloat(amountVal).toFixed(2);
-       
+       const shopSpeakName = shopProfile?.shopName ? shopProfile.shopName + " dwara " : "";
+
        let text = '';
        if (isNameProvided) {
-         text = `ધન્યવાદ, ${name}. ₹${amountSpeak} નું બિલ થયું છે.`;
+         text = `ધન્યવાદ, ${name}. ${shopSpeakName}₹${amountSpeak} નું બિલ થયું છે.`;
        } else {
-         text = `ધન્યવાદ, ₹${amountSpeak} નું બિલ થયું છે.`;
+         text = `ધન્યવાદ, ${shopSpeakName}₹${amountSpeak} નું બિલ થયું છે.`;
        }
 
        // Stop any previous speech
@@ -482,7 +492,8 @@ export default function CalculatorScreen({ navigation }) {
   };
 
   const shareOnWhatsApp = (client, mobile, billItems, total) => {
-    let msg = `🛍️ *Tata Matching Center*\n📄 *Bill Receipt*\n👤 Customer: ${client}\n📅 Date: ${new Date().toLocaleDateString('en-IN')}\n--------------------------------\n`;
+    const dShopName = shopProfile?.shopName || 'Shop';
+    let msg = `🛍️ *${dShopName}*\n📄 *Bill Receipt*\n👤 Customer: ${client}\n📅 Date: ${new Date().toLocaleDateString('en-IN')}\n--------------------------------\n`;
     billItems.forEach((item, index) => {
       const cat = item.name ? `[${item.name}] ` : '';
       msg += `${index + 1}. ${cat}*${item.quantity} ${item.unit}* x ₹${item.price} = ₹${item.amount.toFixed(2)}\n`;
@@ -594,6 +605,7 @@ export default function CalculatorScreen({ navigation }) {
   };
 
   return (
+    <>
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -610,7 +622,7 @@ export default function CalculatorScreen({ navigation }) {
         contentContainerStyle={{ paddingBottom: 150 }}
         ListHeaderComponent={<>
           <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-            <Text style={styles.headerTitle}>New Bill</Text>
+            <Text style={styles.headerTitle}>{shopProfile?.shopName || 'New Bill'}</Text>
           </View>
           <View style={styles.topActions}>
             <AppButton 
@@ -618,7 +630,13 @@ export default function CalculatorScreen({ navigation }) {
               variant="outline"
               style={{ flex: 1, backgroundColor: '#f0fdf4', borderColor: '#bbf7d0', paddingVertical: 8, height: 40, marginRight: 8 }}
               textStyle={{ color: '#15803d', fontSize: 13 }}
-              onPress={() => navigation.navigate('PreOrder')}
+              onPress={() => {
+                if (shopProfile?.features && shopProfile.features.preorders === false) {
+                    setUpgradeModalVisible(true);
+                } else {
+                    navigation.navigate('PreOrder');
+                }
+              }}
             />
             <AppButton 
               title="Reports →" 
@@ -956,7 +974,7 @@ export default function CalculatorScreen({ navigation }) {
                     <View key={index} style={{ width: 320, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }}>
                       <View style={styles.qrContainer}>
                         {/* QR Code uses Remaining Amount if Cash is entered */}
-                        <QRCode value={`upi://pay?pa=${upi.value}&pn=Tata Matching&am=${finalQrAmount}&cu=INR`} size={200} />
+                        <QRCode value={`upi://pay?pa=${upi.value}&pn=${encodeURIComponent(shopProfile?.shopName || 'Shop')}&am=${finalQrAmount}&cu=INR`} size={200} />
                       </View>
                       <Text style={{ fontWeight: 'bold', color: COLORS.text, marginBottom: 4, textAlign: 'center' }}>
                         {upi.label || 'UPI ID'} {upi.isDefault ? '(Primary)' : ''}
@@ -968,7 +986,7 @@ export default function CalculatorScreen({ navigation }) {
                 ) : (
                   <View style={{ width: 320, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }}>
                      <View style={styles.qrContainer}>
-                        <QRCode value={`upi://pay?pa=${shopUpiId}&pn=Tata Matching&am=${((parseFloat(finalAmount) || 0) - (parseFloat(cashReceived) || 0) > 0) ? ((parseFloat(finalAmount) || 0) - (parseFloat(cashReceived) || 0)) : (finalAmount || (currentBill?.totalAmount || '0'))}&cu=INR`} size={200} />
+                        <QRCode value={`upi://pay?pa=${shopUpiId}&pn=${encodeURIComponent(shopProfile?.shopName || 'Shop')}&am=${((parseFloat(finalAmount) || 0) - (parseFloat(cashReceived) || 0) > 0) ? ((parseFloat(finalAmount) || 0) - (parseFloat(cashReceived) || 0)) : (finalAmount || (currentBill?.totalAmount || '0'))}&cu=INR`} size={200} />
                      </View>
                   </View>
                 )}
@@ -986,8 +1004,7 @@ export default function CalculatorScreen({ navigation }) {
             <Text style={styles.scanText}>Scan with any UPI App • Swipe for more</Text>
 
             <View style={{ flexDirection: 'row', gap: 12, width: '100%', marginBottom: 12 }}>
-
-            {currentBill?.mobile?.length > 9 && (
+            {currentBill?.mobile?.length > 9 && shopProfile?.features?.shareWhatsapp !== false && (
               <AppButton 
                 title="💬 WhatsApp" 
                 variant="success" 
@@ -1000,7 +1017,7 @@ export default function CalculatorScreen({ navigation }) {
                  variant="secondary" 
                  style={{ flex: 1, backgroundColor: '#0f172a' }}
                  textStyle={{ color: '#fff' }}
-                 onPress={() => printThermalReceipt(currentBill, shopUpiId)}
+                 onPress={() => printThermalReceipt(currentBill, shopUpiId, shopProfile?.shopName || 'Shop')}
                />
             </View>
 
@@ -1067,6 +1084,13 @@ export default function CalculatorScreen({ navigation }) {
       </Modal>
 
     </KeyboardAvoidingView>
+
+      <UpgradeModal
+        visible={upgradeModalVisible}
+        featureName="Pre-Orders & Bookings"
+        onClose={() => setUpgradeModalVisible(false)}
+      />
+    </>
   );
 }
 

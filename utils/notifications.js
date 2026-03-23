@@ -88,7 +88,7 @@ export async function triggerDailyReportNotification(forceTest = false) {
 
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: '📊 Tata Matching: Aaj ka Hisab! 💰',
+            title: '📊 SmartBill: Aaj ka Hisab! 💰',
             body: bodyMsg,
             sound: true,
           },

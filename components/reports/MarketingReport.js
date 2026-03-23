@@ -4,6 +4,7 @@ import AppButton from '../AppButton';
 import AppCard from '../AppCard';
 import { COLORS } from '../../constants/theme';
 import Toast from 'react-native-root-toast';
+import { getShopDataLocal } from '../../utils/shopStorage';
 
 const CustomerCard = React.memo(({ name, lastVisit, totalSpent, visitCount, mobileNumber, onWhatsApp, onSMS }) => (
   <View style={styles.cardContainer}>
@@ -105,14 +106,26 @@ export default function MarketingReport({
     setPage(1);
   };
   
-  const openWhatsAppChat = useCallback((mobile, name) => {
-    const msg = `Namaste ${name || ''} ji,\n\nTata Matching Center me naya stock aaya hai! 🛍️\nEk baar jarur visit karein.\n\nThank you!`;
+  const openWhatsAppChat = useCallback(async (mobile, name) => {
+    let dShopName = 'Your Shop';
+    try {
+      const shopProfile = await getShopDataLocal();
+      if (shopProfile?.shopName) dShopName = shopProfile.shopName;
+    } catch {}
+
+    const msg = `Namaste ${name || ''} ji,\n\n${dShopName} me naya stock aaya hai! 🛍️\nEk baar jarur visit karein.\n\nThank you!`;
     const url = `whatsapp://send?phone=91${mobile}&text=${encodeURIComponent(msg)}`;
     Linking.openURL(url).catch(() => Toast.show('Error: WhatsApp not found', { duration: Toast.durations.LONG, position: Toast.positions.BOTTOM, backgroundColor: '#ef4444', textColor: '#fff' }));
   }, []);
 
-  const openSMSApp = useCallback((mobile) => {
-    const msg = `Tata Matching Center me naya stock aaya hai! Visit us soon.`;
+  const openSMSApp = useCallback(async (mobile) => {
+    let dShopName = 'Your Shop';
+    try {
+      const shopProfile = await getShopDataLocal();
+      if (shopProfile?.shopName) dShopName = shopProfile.shopName;
+    } catch {}
+
+    const msg = `${dShopName} me naya stock aaya hai! Visit us soon.`;
     const url = `sms:${mobile}?body=${encodeURIComponent(msg)}`;
     Linking.openURL(url).catch(() => Toast.show('Error: Could not open SMS app', { duration: Toast.durations.LONG, position: Toast.positions.BOTTOM, backgroundColor: '#ef4444', textColor: '#fff' }));
   }, []);

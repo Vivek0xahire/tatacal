@@ -1,15 +1,18 @@
-import { db, collection, getDocs, addDoc, doc, deleteDoc, updateDoc } from './firebaseConfig';
+import { db, auth } from '../firebaseConfig';
+import { collection, getDocs, addDoc, doc, deleteDoc, query, where } from 'firebase/firestore';
 import { 
   getAllBills, saveBill, updateBillSyncStatus, 
   getPreOrders, savePreOrder, updatePreOrderSyncStatus,
   getUpiIds, addUpiId, updateUpiSyncStatus,
-  getWorkers, addWorker, updateWorkerSyncStatus
+  getWorkers, addWorker, updateWorkerSyncStatus,
+  getCategories, saveCategoryWithShopId, updateCategorySyncStatus
 } from './database';
 
 const BILLS_COLLECTION = 'user_bills';
 const PREORDERS_COLLECTION = 'user_preorders';
 const UPI_COLLECTION = 'user_upi_ids';
 const WORKERS_COLLECTION = 'user_workers';
+const CATEGORIES_COLLECTION = 'user_categories';
 
 export const syncData = async () => {
   const status = { bills: 0, preorders: 0, upi: 0, errors: [] };
@@ -63,11 +66,26 @@ export const syncData = async () => {
         },
         (res) => res.items,
         async (data) => {
-            // Note: Data downloaded from Firebase should preserve its fields
             return await addWorker(data.name); 
         },
         updateWorkerSyncStatus,
         (count) => status.workers = count
+    );
+
+    // 5. Sync Categories
+    const shopId = auth.currentUser?.uid;
+    await syncCollection(
+        CATEGORIES_COLLECTION,
+        async () => {
+            const res = await getCategories();
+            return { success: res.success, items: res.categories };
+        },
+        (res) => res.items,
+        async (data) => {
+            return await saveCategoryWithShopId(data.name, data.prices, shopId, data.firebaseId);
+        },
+        updateCategorySyncStatus,
+        (count) => status.categories = count
     );
 
     return { success: true, status };
@@ -79,8 +97,15 @@ export const syncData = async () => {
 
 // Generic Sync Function with UUID Support
 async function syncCollection(collName, fetchLocal, extractItems, saveLocal, updateId, setCount) {
-    // Fetch Remote
-    const querySnapshot = await getDocs(collection(db, collName));
+    const shopId = auth.currentUser?.uid;
+    if (!shopId) {
+      console.log('No user logged in, skipping sync collection:', collName);
+      return;
+    }
+
+    // Fetch Remote (only for this shop)
+    const q = query(collection(db, collName), where('shopId', '==', shopId));
+    const querySnapshot = await getDocs(q);
     const remoteItems = [];
     querySnapshot.forEach((doc) => {
       remoteItems.push({ id: doc.id, ...doc.data() });
@@ -120,6 +145,8 @@ async function syncCollection(collName, fetchLocal, extractItems, saveLocal, upd
           existsRemote = remoteItems.find(r => r.value === local.value);
         } else if (collName === WORKERS_COLLECTION) {
           existsRemote = remoteItems.find(r => r.name === local.name);
+        } else if (collName === CATEGORIES_COLLECTION) {
+          existsRemote = remoteItems.find(r => r.name === local.name);
         }
       }
 
@@ -132,6 +159,7 @@ async function syncCollection(collName, fetchLocal, extractItems, saveLocal, upd
           delete dataToUpload.firebaseId;
           delete dataToUpload.isSynced;
           dataToUpload.syncedAt = new Date().toISOString();
+          dataToUpload.shopId = shopId;
 
           const docRef = await addDoc(collection(db, collName), dataToUpload);
           await updateId(local.id, docRef.id);
@@ -170,6 +198,8 @@ async function syncCollection(collName, fetchLocal, extractItems, saveLocal, upd
           existsLocal = localItems.find(l => l.value === remote.value);
         } else if (collName === WORKERS_COLLECTION) {
           existsLocal = localItems.find(l => l.name === remote.name);
+        } else if (collName === CATEGORIES_COLLECTION) {
+          existsLocal = localItems.find(l => l.name === remote.name);
         }
       }
 
@@ -195,9 +225,11 @@ async function syncCollection(collName, fetchLocal, extractItems, saveLocal, upd
 export const deleteRemoteItem = async (collName, firebaseId) => {
   if (!firebaseId) return { success: true };
   try {
-    const coll = collName === 'bills' ? BILLS_COLLECTION : 
-                 collName === 'preorders' ? PREORDERS_COLLECTION : 
-                 collName === 'workers' ? WORKERS_COLLECTION : UPI_COLLECTION;
+    const coll = collName === 'bills'      ? BILLS_COLLECTION :
+                 collName === 'preorders'  ? PREORDERS_COLLECTION :
+                 collName === 'workers'    ? WORKERS_COLLECTION :
+                 collName === 'categories' ? CATEGORIES_COLLECTION :
+                                            UPI_COLLECTION;
     await deleteDoc(doc(db, coll, firebaseId));
     return { success: true };
   } catch (e) {

@@ -9,7 +9,8 @@ import AppButton from '../AppButton';
 import AppInput from '../AppInput';
 import AppCard from '../AppCard';
 import { COLORS } from '../../constants/theme';
-import { saveAppSetting, getAppSetting, addWorker, getWorkers, deleteWorker, setDefaultWorker } from '../../utils/database';
+import { saveAppSetting, getAppSetting, addWorker, updateWorker, getWorkers, deleteWorker, setDefaultWorker, getCategories, addCategory, updateCategory, deleteCategory } from '../../utils/database';
+import { deleteRemoteItem } from '../../utils/sync';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { 
   triggerDailyReportNotification,
@@ -113,11 +114,18 @@ const ManageWorkersGroup = React.memo(({
                   {item.isDefault ? <Text style={{ color: COLORS.success }}> (Default Worker)</Text> : null}
                </Text>
             </View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
               {!item.isDefault && (
-                <AppButton title="Set Default" variant="outline" onPress={() => handleSetDefaultWorker(item.id)} style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }} textStyle={{ fontSize: 10 }} />
+                <TouchableOpacity onPress={() => handleSetDefaultWorker(item.id)} style={[styles.miniBtn, { backgroundColor: '#dcfce7' }]}>
+                  <Text style={{ fontSize: 10, color: COLORS.success }}>Set Pref</Text>
+                </TouchableOpacity>
               )}
-              <AppButton title="Delete" variant="danger" onPress={() => handleDeleteWorker(item.id)} style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }} textStyle={{ fontSize: 10 }} />
+              <TouchableOpacity onPress={() => handleEditWorker(item)} style={[styles.miniBtn, { backgroundColor: '#e0f2fe' }]}>
+                 <Text style={{ fontSize: 10, color: '#0284c7' }}>Edit</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => handleDeleteWorker(item.id)} style={[styles.miniBtn, { backgroundColor: '#fee2e2' }]}>
+                 <Text style={{ fontSize: 10, color: '#ef4444' }}>Delete</Text>
+              </TouchableOpacity>
             </View>
          </View>
       ))
@@ -211,11 +219,18 @@ const ManageUPIGroup = React.memo(({
                </Text>
                <Text style={{ color: COLORS.textSecondary, fontSize: 12 }}>{item.value}</Text>
             </View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
               {!item.isDefault && (
-                <AppButton title="Set Default" variant="outline" onPress={() => handleSetDefaultUpi(item.id)} style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }} textStyle={{ fontSize: 10 }} />
+                <TouchableOpacity onPress={() => handleSetDefaultUpi(item.id)} style={[styles.miniBtn, { backgroundColor: '#dcfce7' }]}>
+                   <Text style={{ fontSize: 10, color: COLORS.success }}>Set Default</Text>
+                </TouchableOpacity>
               )}
-              <AppButton title="Delete" variant="danger" onPress={() => handleDeleteUpi(item.id)} style={{ paddingVertical: 6, paddingHorizontal: 8, height: 32 }} textStyle={{ fontSize: 10 }} />
+              <TouchableOpacity onPress={() => handleEditUpi(item)} style={[styles.miniBtn, { backgroundColor: '#e0f2fe' }]}>
+                 <Text style={{ fontSize: 10, color: '#0284c7' }}>Edit</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => handleDeleteUpi(item.id)} style={[styles.miniBtn, { backgroundColor: '#fee2e2' }]}>
+                 <Text style={{ fontSize: 10, color: '#ef4444' }}>Delete</Text>
+              </TouchableOpacity>
             </View>
          </View>
       ))
@@ -226,7 +241,8 @@ const ManageUPIGroup = React.memo(({
 
 export default function SettingsReport({ 
   upiList, newUpiLabel, setNewUpiLabel, newUpiValue, setNewUpiValue,
-  handleAddUpi, handleSetDefaultUpi, handleDeleteUpi 
+  handleAddUpi, handleSetDefaultUpi, handleDeleteUpi,
+  editUpiId, handleEditUpi, handleCancelEditUpi
 }) {
   // ─── WhatsApp Group Setting State ───
   const [waGroupLink, setWaGroupLink] = useState('');
@@ -241,6 +257,7 @@ export default function SettingsReport({
   const [newCatName, setNewCatName] = useState('');
   const [newCatPrices, setNewCatPrices] = useState('');
   const [editCategoryId, setEditCategoryId] = useState(null);
+  const [editWorkerId, setEditWorkerId] = useState(null);
 
   // ─── Worker Setting State ───
   const [workerList, setWorkerList] = useState([]);
@@ -408,33 +425,31 @@ export default function SettingsReport({
 
   const loadCategoryList = async () => {
     try {
-      // NOTE: getCategories needs to be imported and defined in database.js
-      const { getCategories } = require('../../utils/database');
       const res = await getCategories();
       if (res.success) setCategoryList(res.categories);
-    } catch(e) {}
+    } catch {}
   };
 
   const handleAddWorker = async () => {
     if (!newWorkerName.trim()) return Toast.show('Error: Please enter a worker name', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
-    const res = await addWorker(newWorkerName.trim());
+    let res;
+    if (editWorkerId) {
+      res = await updateWorker(editWorkerId, newWorkerName.trim());
+    } else {
+      res = await addWorker(newWorkerName.trim());
+    }
+
     if (res.success) {
       setNewWorkerName('');
+      setEditWorkerId(null);
       loadWorkerList();
-      Toast.show('Success: Worker added', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
+      Toast.show(editWorkerId ? 'Worker Updated' : 'Worker Added', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
     } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
   };
 
-  const handleDeleteWorker = async (id) => {
-    Alert.alert('Delete Worker', 'Are you sure?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => {
-          const res = await deleteWorker(id);
-          if (res.success) {
-            loadWorkerList();
-          } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
-      }}
-    ]);
+  const handleEditWorker = (item) => {
+    setEditWorkerId(item.id);
+    setNewWorkerName(item.name);
   };
 
   const handleSetDefaultWorker = async (id) => {
@@ -446,7 +461,6 @@ export default function SettingsReport({
     if (!newCatName.trim() || !newCatPrices.trim()) return Toast.show('Error: Naam aur Prices (comma separated) dono zaruri hain', { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
     try {
       if (editCategoryId) {
-        const { updateCategory } = require('../../utils/database');
         const res = await updateCategory(editCategoryId, newCatName.trim(), newCatPrices.trim());
         if (res.success) {
           setNewCatName('');
@@ -456,7 +470,6 @@ export default function SettingsReport({
           Toast.show('Success: Category Update ho gayi', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
         } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       } else {
-        const { addCategory } = require('../../utils/database');
         const res = await addCategory(newCatName.trim(), newCatPrices.trim());
         if (res.success) {
           setNewCatName('');
@@ -465,7 +478,7 @@ export default function SettingsReport({
           Toast.show('Success: Category Add ho gayi', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#10b981', textColor: '#fff' });
         } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       }
-    } catch(e) { Toast.show('Wait: Category logic is loading...', { duration: Toast.durations.SHORT, position: Toast.positions.BOTTOM, backgroundColor: '#f59e0b', textColor: '#fff' }); }
+    } catch { Toast.show('Wait: Category logic is loading...', { duration: Toast.durations.SHORT, position: Toast.positions.BOTTOM, backgroundColor: '#f59e0b', textColor: '#fff' }); }
   };
 
   const handleEditCategory = (item) => {
@@ -485,10 +498,13 @@ export default function SettingsReport({
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => {
          try {
-           const { deleteCategory } = require('../../utils/database');
            const res = await deleteCategory(id);
-           if (res.success) loadCategoryList();
-         } catch(e) {}
+           if (res.success) {
+             // Also delete from Firebase if synced
+             if (res.firebaseId) await deleteRemoteItem('categories', res.firebaseId);
+             loadCategoryList();
+           }
+         } catch {}
       }}
     ]);
   };
@@ -577,14 +593,46 @@ export default function SettingsReport({
         </TouchableOpacity>
 
         {expandedSection === 'workers' && (
-          <ManageWorkersGroup 
-            newWorkerName={newWorkerName}
-            setNewWorkerName={setNewWorkerName}
-            handleAddWorker={handleAddWorker}
-            workerList={workerList}
-            handleSetDefaultWorker={handleSetDefaultWorker}
-            handleDeleteWorker={handleDeleteWorker}
-          />
+          <View style={{ paddingTop: 16 }}>
+            <AppInput placeholder="Worker Name" value={newWorkerName} onChangeText={setNewWorkerName} />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+               <AppButton title={editWorkerId ? "Update Worker" : "Add Worker"} variant="primary" onPress={handleAddWorker} style={{ flex: 1 }} />
+               {editWorkerId && (
+                 <AppButton title="Cancel" variant="outline" onPress={() => { setEditWorkerId(null); setNewWorkerName(''); }} style={{ flex: 0.5 }} />
+               )}
+            </View>
+
+            <View style={styles.divider} />
+            <Text style={[styles.label, { fontSize: 14 }]}>Available Workers:</Text>
+            
+            {workerList.length === 0 ? (
+              <Text style={{ color: COLORS.textLight, fontStyle: 'italic' }}>No workers added.</Text>
+            ) : (
+              workerList.map((item) => (
+                <View key={item.id} style={styles.upiRow}>
+                   <View style={{ flex: 1 }}>
+                      <Text style={{ fontWeight: 'bold', color: COLORS.text }}>
+                         {item.name} 
+                         {item.isDefault ? <Text style={{ color: COLORS.success }}> (Default)</Text> : null}
+                      </Text>
+                   </View>
+                   <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {!item.isDefault && (
+                        <TouchableOpacity onPress={() => handleSetDefaultWorker(item.id)} style={[styles.miniBtn, { backgroundColor: '#dcfce7' }]}>
+                           <Text style={{ fontSize: 10, color: COLORS.success }}>Set Pref</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity onPress={() => handleEditWorker(item)} style={[styles.miniBtn, { backgroundColor: '#e0f2fe' }]}>
+                         <Text style={{ fontSize: 10, color: '#0284c7' }}>Edit</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => handleDeleteWorker(item.id)} style={[styles.miniBtn, { backgroundColor: '#fee2e2' }]}>
+                         <Text style={{ fontSize: 10, color: '#ef4444' }}>Del</Text>
+                      </TouchableOpacity>
+                   </View>
+                </View>
+              ))
+            )}
+          </View>
         )}
       </AppCard>
 
@@ -797,16 +845,43 @@ export default function SettingsReport({
         </TouchableOpacity>
 
         {expandedSection === 'upi' && (
-          <ManageUPIGroup 
-            newUpiLabel={newUpiLabel}
-            setNewUpiLabel={setNewUpiLabel}
-            newUpiValue={newUpiValue}
-            setNewUpiValue={setNewUpiValue}
-            handleAddUpi={handleAddUpi}
-            upiList={upiList}
-            handleSetDefaultUpi={handleSetDefaultUpi}
-            handleDeleteUpi={handleDeleteUpi}
-          />
+          <View style={{ paddingTop: 16 }}>
+            <AppInput placeholder="Label (Shop/Personal)" value={newUpiLabel} onChangeText={setNewUpiLabel} />
+            <AppInput placeholder="UPI ID" value={newUpiValue} onChangeText={setNewUpiValue} style={{ marginTop: 8 }} />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+               <AppButton title={editUpiId ? "Update UPI" : "Add UPI ID"} variant="primary" onPress={handleAddUpi} style={{ flex: 1 }} />
+               {editUpiId && (
+                 <AppButton title="Cancel" variant="outline" onPress={handleCancelEditUpi} style={{ flex: 0.5 }} />
+               )}
+            </View>
+
+            <View style={styles.divider} />
+            <Text style={[styles.label, { fontSize: 14 }]}>Saved IDs:</Text>
+            {upiList.map((item) => (
+               <View key={item.id} style={styles.upiRow}>
+                  <View style={{ flex: 1 }}>
+                     <Text style={{ fontWeight: 'bold', color: COLORS.text }}>
+                        {item.label} 
+                        {item.isDefault && <Text style={{ color: COLORS.success }}> (Default)</Text>}
+                     </Text>
+                     <Text style={{ color: COLORS.textSecondary, fontSize: 12 }}>{item.value}</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {!item.isDefault && (
+                      <TouchableOpacity onPress={() => handleSetDefaultUpi(item.id)} style={[styles.miniBtn, { backgroundColor: '#dcfce7' }]}>
+                         <Text style={{ fontSize: 10, color: COLORS.success }}>Set Default</Text>
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity onPress={() => handleEditUpi(item)} style={[styles.miniBtn, { backgroundColor: '#e0f2fe' }]}>
+                       <Text style={{ fontSize: 10, color: '#0284c7' }}>Edit</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => handleDeleteUpi(item.id)} style={[styles.miniBtn, { backgroundColor: '#fee2e2' }]}>
+                       <Text style={{ fontSize: 10, color: '#ef4444' }}>Del</Text>
+                    </TouchableOpacity>
+                  </View>
+               </View>
+            ))}
+          </View>
         )}
       </AppCard>
     </View>
@@ -855,6 +930,15 @@ const styles = StyleSheet.create({
   notifTime: { fontWeight: '700', color: COLORS.primary, fontSize: 13, marginRight: 8 },
   changeBtn: { padding: 6, marginRight: 4 },
   changeBtnText: { fontSize: 16 },
+  miniBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   testSmallBtn: { backgroundColor: '#eff6ff', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: '#bfdbfe' },
   testSmallBtnText: { color: COLORS.primary, fontWeight: '700', fontSize: 11 },
 });

@@ -16,22 +16,27 @@ import Toast from 'react-native-root-toast';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DashboardReport from '../components/reports/DashboardReport';
 import { 
-  getDailyReport, getMonthlyReport, getTopBuyers, deleteBill, 
-  getDailySalesForMonth, getCustomersWithMobile, getTopSellingPrices, getTopSellingPricesForDate,
-  addUpiId, getUpiIds, deleteUpiId, setDefaultUpiId, getDashboardData, getAppSetting,
-  getTopSellingCategoriesForDate, getTopSellingCategoriesForMonth
+  getUpiIds, addUpiId, updateUpiId, deleteUpiId, setDefaultUpiId,
+  getMonthlyReport, getDailyReport, getDailySalesForMonth, getTopSellingPrices,
+  getTopSellingCategories, getTopSellingCategoriesForDate,
+  getTopSellingPricesForDate, getTopSellingCategoriesForMonth,
+  addPreOrder, getPreOrders, updatePreOrder, completePreOrder, deletePreOrder,
+  addWorker, getWorkers, deleteWorker, setDefaultWorker,
+  getCategories, addCategory, updateCategory, deleteCategory
 } from '../utils/database';
 import { syncData, deleteRemoteItem } from '../utils/sync';
+import UpgradeModal from '../components/UpgradeModal';
+import { auth } from '../firebaseConfig';
+import { clearShopDataLocal, getShopDataLocal } from '../utils/shopStorage';
 import { COLORS } from '../constants/theme';
 
-// Sub-components (Lazy Loaded)
-const DailyReport = React.lazy(() => import('../components/reports/DailyReport'));
-const MonthlyReport = React.lazy(() => import('../components/reports/MonthlyReport'));
-const MarketingReport = React.lazy(() => import('../components/reports/MarketingReport'));
-const TopBuyersReport = React.lazy(() => import('../components/reports/TopBuyersReport'));
-const SettingsReport = React.lazy(() => import('../components/reports/SettingsReport'));
-const SearchReport = React.lazy(() => import('../components/reports/SearchReport'));
-const SmartInsightsReport = React.lazy(() => import('../components/reports/SmartInsightsReport'));
+import DailyReport from '../components/reports/DailyReport';
+import MonthlyReport from '../components/reports/MonthlyReport';
+import MarketingReport from '../components/reports/MarketingReport';
+import TopBuyersReport from '../components/reports/TopBuyersReport';
+import SettingsReport from '../components/reports/SettingsReport';
+import SearchReport from '../components/reports/SearchReport';
+import SmartInsightsReport from '../components/reports/SmartInsightsReport';
 
 export default function ReportsScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -94,7 +99,50 @@ export default function ReportsScreen({ navigation }) {
   const [upiList, setUpiList] = useState([]);
   const [newUpiValue, setNewUpiValue] = useState('');
   const [newUpiLabel, setNewUpiLabel] = useState('');
+  const [editUpiId, setEditUpiId] = useState(null);
+  const [shopFeatures, setShopFeatures] = useState({});
+  const [upgradeModal, setUpgradeModal] = useState({ visible: false, feature: '' });
   
+  React.useEffect(() => {
+    const fetchShopProfile = async () => {
+      try {
+        const profile = await getShopDataLocal();
+        if (profile && profile.features) {
+          setShopFeatures(profile.features);
+        }
+      } catch {}
+    };
+    fetchShopProfile();
+  }, []);
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Logout',
+      'Kya aap logout karna chahte hain?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Logout',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await clearShopDataLocal();
+              await auth.signOut();
+              navigation.replace('Login');
+            } catch {
+              Toast.show('Logout failed. Please try again.', {
+                duration: Toast.durations.SHORT,
+                position: Toast.positions.CENTER,
+                backgroundColor: '#ef4444',
+                textColor: '#fff'
+              });
+            }
+          }
+        }
+      ]
+    );
+  };
+
   React.useEffect(() => {
     const fetchSettings = async () => {
       const hideFin = await getAppSetting('hide_financials', 'no');
@@ -110,6 +158,22 @@ export default function ReportsScreen({ navigation }) {
       if (!feedbackData) loadFeedbackData();
     }
   }, [activeTab]);
+
+  const renderPremiumLocked = (title) => (
+    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, marginTop: 50, backgroundColor: COLORS.surface, margin: 16, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border }}>
+       <Text style={{ fontSize: 50, marginBottom: 16 }}>🔒</Text>
+       <Text style={{ fontSize: 22, fontWeight: 'bold', color: COLORS.text, marginBottom: 8, textAlign: 'center' }}>{title} Locked</Text>
+       <Text style={{ textAlign: 'center', color: COLORS.textSecondary, marginBottom: 24, fontSize: 15, lineHeight: 22 }}>
+         Please buy a premium subscription to unlock this feature. Contact the admin for assistance.
+       </Text>
+       <TouchableOpacity
+         style={{ backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8, elevation: 2 }}
+         onPress={() => setUpgradeModal({ visible: true, feature: title })}
+       >
+          <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>Upgrade Now 🚀</Text>
+       </TouchableOpacity>
+    </View>
+  );
 
   const loadDashboardData = async () => {
     try {
@@ -165,13 +229,33 @@ export default function ReportsScreen({ navigation }) {
 
   const handleAddUpi = async () => {
     if (!newUpiValue || !newUpiLabel) return Toast.show('Error: Please enter both Label and UPI ID', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
-    const res = await addUpiId(newUpiValue.trim(), newUpiLabel.trim());
+    
+    let res;
+    if (editUpiId) {
+      res = await updateUpiId(editUpiId, newUpiValue.trim(), newUpiLabel.trim());
+    } else {
+      res = await addUpiId(newUpiValue.trim(), newUpiLabel.trim());
+    }
+
     if (res.success) {
       setNewUpiValue('');
       setNewUpiLabel('');
+      setEditUpiId(null);
       loadUpiList();
-      Toast.show('Success: UPI ID added', { duration: Toast.durations.SHORT, position: Toast.positions.TOP + 40, backgroundColor: '#10b981', textColor: '#fff' });
+      Toast.show(editUpiId ? 'Success: UPI ID updated' : 'Success: UPI ID added', { duration: Toast.durations.SHORT, position: Toast.positions.TOP + 40, backgroundColor: '#10b981', textColor: '#fff' });
     } else Toast.show(`Error: ${res.error}`, { duration: Toast.durations.LONG, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
+  };
+
+  const handleEditUpi = (item) => {
+    setEditUpiId(item.id);
+    setNewUpiLabel(item.label);
+    setNewUpiValue(item.value);
+  };
+
+  const handleCancelEditUpi = () => {
+    setEditUpiId(null);
+    setNewUpiLabel('');
+    setNewUpiValue('');
   };
 
   const handleDeleteUpi = async (id) => {
@@ -291,7 +375,7 @@ export default function ReportsScreen({ navigation }) {
           allData: data
         });
 
-    } catch (error) { Toast.show('Error: Failed to load feedback data', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' }); }
+    } catch { Toast.show('Error: Failed to load feedback data', { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' }); }
   };
 
   const handleBirthdayWish = async (name, mobile) => {
@@ -312,7 +396,14 @@ export default function ReportsScreen({ navigation }) {
         return Toast.show(`Invalid Number: Mobile number '${mobile}' is too short.`, { duration: Toast.durations.SHORT, position: Toast.positions.CENTER, backgroundColor: '#ef4444', textColor: '#fff' });
       }
 
-      const msg = `🎂 Happy Birthday ${name} ji!\n\nTata Matching ki taraf se janma din ki hardik shubhechha! 🎉\n\nIs tour pe aap jo bhi kapda lenge, uska Astar FREE rahega! 🎁`;
+      // 3. Get Shop Name
+      let dShopName = 'Your Shop';
+      try {
+        const shopProfile = await getShopDataLocal();
+        if (shopProfile?.shopName) dShopName = shopProfile.shopName;
+      } catch {}
+
+      const msg = `🎂 Happy Birthday ${name} ji!\n\n${dShopName} ki taraf se janma din ki hardik shubhechha! 🎉\n\nIs tour pe aap jo bhi kapda lenge, uska Astar FREE rahega! 🎁`;
       const url = `whatsapp://send?phone=${phone}&text=${encodeURIComponent(msg)}`;
 
       // 3. Open URL
@@ -521,9 +612,17 @@ export default function ReportsScreen({ navigation }) {
           <Text style={styles.backBtn}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Reports</Text>
-        <TouchableOpacity onPress={handleSync} style={styles.syncBtn}>
-          <Text style={styles.syncBtnText}>🔄 Sync</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <TouchableOpacity onPress={handleSync} style={styles.syncBtn}>
+            <Text style={styles.syncBtnText}>🔄 Sync</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={handleLogout}
+            style={[styles.syncBtn, { backgroundColor: '#fee2e2', borderColor: '#fca5a5' }]}
+          >
+            <Text style={[styles.syncBtnText, { color: '#dc2626' }]}>🚪 Logout</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <View style={styles.tabContainer}>
@@ -543,21 +642,22 @@ export default function ReportsScreen({ navigation }) {
       </View>
 
       <View style={{ flex: 1 }} {...panResponder.panHandlers}>
-        <React.Suspense fallback={<ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 50 }} />}>
           {activeTab === 'search' ? (
             <SearchReport />
           ) : (
             <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
               {activeTab === 'dashboard' && (
+                shopFeatures?.dashboard !== true ? renderPremiumLocked('Dashboard Metrics') : (
                 <DashboardReport 
                   dashboardYear={dashboardYear} setDashboardYear={setDashboardYear}
                   selectedMonths={selectedMonths} setSelectedMonths={setSelectedMonths}
                   loadDashboardData={loadDashboardData} dashboardData={dashboardData}
                   hideFinancials={hideFinancials}
                 />
+                )
               )}
               {activeTab === 'smart' && (
-                <SmartInsightsReport />
+                shopFeatures?.smart !== true ? renderPremiumLocked('Smart Insights') : <SmartInsightsReport />
               )}
               {activeTab === 'daily' && (
                 <DailyReport 
@@ -583,21 +683,25 @@ export default function ReportsScreen({ navigation }) {
                 />
               )}
               {activeTab === 'topbuyers' && (
+                shopFeatures?.topBuyers !== true ? renderPremiumLocked('Top Buyers List') : (
                 <TopBuyersReport 
                   topBuyersLimit={topBuyersLimit} setTopBuyersLimit={setTopBuyersLimit}
                   loadTopBuyers={loadTopBuyers} topBuyersData={topBuyersData}
                   hideFinancials={hideFinancials}
                 />
+                )
               )}
               {activeTab === 'marketing' && (
+                shopFeatures?.marketing !== true ? renderPremiumLocked('Marketing Center') : (
                 <MarketingReport marketingData={marketingData} loadMarketingList={loadMarketingList} />
+                )
               )}
               {activeTab === 'settings' && (
                 <SettingsReport 
                   upiList={upiList} newUpiLabel={newUpiLabel} setNewUpiLabel={setNewUpiLabel}
                   newUpiValue={newUpiValue} setNewUpiValue={setNewUpiValue}
-                  handleAddUpi={handleAddUpi} handleSetDefaultUpi={handleSetDefaultUpi}
-                  handleDeleteUpi={handleDeleteUpi}
+                  handleAddUpi={handleAddUpi} handleSetDefaultUpi={handleSetDefaultUpi} handleDeleteUpi={handleDeleteUpi}
+                  editUpiId={editUpiId} handleEditUpi={handleEditUpi} handleCancelEditUpi={handleCancelEditUpi}
                 />
               )}
               {activeTab === 'feedback' && renderFeedbackList()}
@@ -605,8 +709,13 @@ export default function ReportsScreen({ navigation }) {
               {activeTab === 'birthdays' && renderFeedbackBirthdays()}
             </ScrollView>
           )}
-        </React.Suspense>
       </View>
+
+      <UpgradeModal
+        visible={upgradeModal.visible}
+        featureName={upgradeModal.feature}
+        onClose={() => setUpgradeModal({ visible: false, feature: '' })}
+      />
     </View>
   );
 }

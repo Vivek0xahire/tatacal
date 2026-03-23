@@ -1,9 +1,10 @@
 import * as SQLite from 'expo-sqlite';
+import { getCurrentShopId } from './database';
 
 // Use the same database instance
 let db;
 try {
-  db = SQLite.openDatabaseSync('smartcal.db');
+  db = SQLite.openDatabaseSync('smartbill_saas.db');
 } catch (e) {
   console.log('SmartEngine: DB open error', e);
 }
@@ -44,11 +45,12 @@ export const getRevenuePrediction = async () => {
     const now = new Date();
     const dayOfWeek = now.getDay(); // 0=Sun, 6=Sat
     const dayName = DAY_NAMES[dayOfWeek];
+    const shopId = await getCurrentShopId();
 
     // Get today's sales so far
     const todayBills = await db.getAllAsync(
-      `SELECT totalAmount FROM bills WHERE date LIKE ?`,
-      [`${today}%`]
+      `SELECT totalAmount FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${today}%`]
     );
     const todaySoFar = todayBills.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
 
@@ -61,8 +63,8 @@ export const getRevenuePrediction = async () => {
       const pastStr = new Date(pastDate.getTime() - offsetDiff).toISOString().split('T')[0];
       
       const dayBills = await db.getAllAsync(
-        `SELECT SUM(totalAmount) as total FROM bills WHERE date LIKE ?`,
-        [`${pastStr}%`]
+        `SELECT SUM(totalAmount) as total FROM bills WHERE shopId = ? AND date LIKE ?`,
+        [shopId, `${pastStr}%`]
       );
       if (dayBills[0] && dayBills[0].total) {
         sameDayData.push(dayBills[0].total);
@@ -90,8 +92,8 @@ export const getRevenuePrediction = async () => {
     } else {
       // Fallback: last 30 days average
       const last30 = await db.getAllAsync(
-        `SELECT SUM(totalAmount) as total, COUNT(DISTINCT substr(date, 1, 10)) as days FROM bills WHERE date >= ?`,
-        [getDateDaysAgo(30)]
+        `SELECT SUM(totalAmount) as total, COUNT(DISTINCT substr(date, 1, 10)) as days FROM bills WHERE shopId = ? AND date >= ?`,
+        [shopId, getDateDaysAgo(30)]
       );
       if (last30[0] && last30[0].total && last30[0].days) {
         expectedSale = Math.round(last30[0].total / last30[0].days);
@@ -112,8 +114,8 @@ export const getRevenuePrediction = async () => {
       const pastStr = new Date(pastDate.getTime() - offsetDiff).toISOString().split('T')[0];
       
       const res = await db.getAllAsync(
-        `SELECT SUM(totalAmount) as total FROM bills WHERE date LIKE ?`,
-        [`${pastStr}%`]
+        `SELECT SUM(totalAmount) as total FROM bills WHERE shopId = ? AND date LIKE ?`,
+        [shopId, `${pastStr}%`]
       );
       const total = res[0]?.total || 0;
       
@@ -166,18 +168,19 @@ export const getNewVsReturningToday = async () => {
   try {
     if (!db) return { success: false };
 
+    const shopId = await getCurrentShopId();
     const today = getTodayString();
 
     // Get today's unique clients
     const todayClients = await db.getAllAsync(
-      `SELECT DISTINCT clientName FROM bills WHERE date LIKE ? AND clientName IS NOT NULL AND clientName != ''`,
-      [`${today}%`]
+      `SELECT DISTINCT clientName FROM bills WHERE shopId = ? AND date LIKE ? AND clientName IS NOT NULL AND clientName != ''`,
+      [shopId, `${today}%`]
     );
 
     // Get all historical clients (before today)
     const historicalClients = await db.getAllAsync(
-      `SELECT DISTINCT clientName FROM bills WHERE date < ? AND clientName IS NOT NULL AND clientName != ''`,
-      [today]
+      `SELECT DISTINCT clientName FROM bills WHERE shopId = ? AND date < ? AND clientName IS NOT NULL AND clientName != ''`,
+      [shopId, today]
     );
     const historicalSet = new Set(historicalClients.map(c => (c.clientName || '').toLowerCase().trim()));
 
@@ -217,8 +220,10 @@ export const getPreOrderAlerts = async () => {
     const offsetDiff = tomorrow.getTimezoneOffset() * 60000;
     const tomorrowStr = new Date(tomorrow.getTime() - offsetDiff).toISOString().split('T')[0];
 
+    const shopId = await getCurrentShopId();
     const pendingOrders = await db.getAllAsync(
-      `SELECT * FROM preorders WHERE status = 'Pending' ORDER BY dueDate ASC`
+      `SELECT * FROM preorders WHERE shopId = ? AND status = 'Pending' ORDER BY dueDate ASC`,
+      [shopId]
     );
 
     const overdue = [];
@@ -267,6 +272,7 @@ export const getChurnAlerts = async () => {
   try {
     if (!db) return { success: false };
 
+    const shopId = await getCurrentShopId();
     // Get all customers who bought at least 3 times
     const customers = await db.getAllAsync(`
       SELECT 
@@ -277,14 +283,15 @@ export const getChurnAlerts = async () => {
         MAX(date) as lastVisit,
         MIN(date) as firstVisit
       FROM bills
-      WHERE clientName IS NOT NULL 
+      WHERE shopId = ? 
+        AND clientName IS NOT NULL 
         AND clientName != '' 
         AND LOWER(clientName) != 'walk-in customer'
         AND LOWER(clientName) != 'guest'
       GROUP BY LOWER(TRIM(clientName))
       HAVING visitCount >= 3
       ORDER BY lastVisit ASC
-    `);
+    `, [shopId]);
 
     const today = new Date();
     const alerts = [];
@@ -345,9 +352,10 @@ export const getBusyHoursPattern = async (days = 30) => {
 
     const sinceDate = getDateDaysAgo(days);
 
+    const shopId = await getCurrentShopId();
     const bills = await db.getAllAsync(
-      `SELECT date FROM bills WHERE date >= ?`,
-      [sinceDate]
+      `SELECT date FROM bills WHERE shopId = ? AND date >= ?`,
+      [shopId, sinceDate]
     );
 
     // Count bills per hour slot
@@ -418,16 +426,17 @@ export const getPriceTrends = async () => {
     const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const lastMonth = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
+    const shopId = await getCurrentShopId();
     // Get current month bills
     const currentBills = await db.getAllAsync(
-      `SELECT items, totalAmount FROM bills WHERE date LIKE ?`,
-      [`${currentMonth}%`]
+      `SELECT items, totalAmount FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${currentMonth}%`]
     );
 
     // Get last month bills
     const lastBills = await db.getAllAsync(
-      `SELECT items, totalAmount FROM bills WHERE date LIKE ?`,
-      [`${lastMonth}%`]
+      `SELECT items, totalAmount FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${lastMonth}%`]
     );
 
     // Define price ranges
@@ -528,10 +537,11 @@ export const buildDailyNotification = async () => {
 
     const today = getTodayString();
     
+    const shopId = await getCurrentShopId();
     // Get today's data
     const todayBills = await db.getAllAsync(
-      `SELECT clientName, totalAmount FROM bills WHERE date LIKE ?`,
-      [`${today}%`]
+      `SELECT clientName, totalAmount FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${today}%`]
     );
 
     if (todayBills.length === 0) return null;
@@ -555,8 +565,8 @@ export const buildDailyNotification = async () => {
     // Get yesterday's sales for comparison
     const yesterday = getDateDaysAgo(1);
     const yesterdayBills = await db.getAllAsync(
-      `SELECT SUM(totalAmount) as total FROM bills WHERE date LIKE ?`,
-      [`${yesterday}%`]
+      `SELECT SUM(totalAmount) as total FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${yesterday}%`]
     );
     const yesterdaySales = yesterdayBills[0]?.total || 0;
 
@@ -573,8 +583,8 @@ export const buildDailyNotification = async () => {
 
     // Check pre-order alerts
     const overdueOrders = await db.getAllAsync(
-      `SELECT COUNT(*) as cnt FROM preorders WHERE status = 'Pending' AND dueDate < ?`,
-      [today]
+      `SELECT COUNT(*) as cnt FROM preorders WHERE shopId = ? AND status = 'Pending' AND dueDate < ?`,
+      [shopId, today]
     );
     const overdueCount = overdueOrders[0]?.cnt || 0;
     const overdueText = overdueCount > 0 ? ` ⚠️ ${overdueCount} overdue order${overdueCount > 1 ? 's' : ''}!` : '';
@@ -596,11 +606,12 @@ export const buildWeeklyNotification = async () => {
   try {
     if (!db) return null;
 
+    const shopId = await getCurrentShopId();
     // Get last 7 days sales
     const weekAgo = getDateDaysAgo(7);
     const weekBills = await db.getAllAsync(
-      `SELECT SUM(totalAmount) as total, COUNT(*) as cnt FROM bills WHERE date >= ?`,
-      [weekAgo]
+      `SELECT SUM(totalAmount) as total, COUNT(*) as cnt FROM bills WHERE shopId = ? AND date >= ?`,
+      [shopId, weekAgo]
     );
 
     const weekTotal = weekBills[0]?.total || 0;
@@ -611,8 +622,8 @@ export const buildWeeklyNotification = async () => {
     // Compare with previous week
     const twoWeeksAgo = getDateDaysAgo(14);
     const prevWeekBills = await db.getAllAsync(
-      `SELECT SUM(totalAmount) as total FROM bills WHERE date >= ? AND date < ?`,
-      [twoWeeksAgo, weekAgo]
+      `SELECT SUM(totalAmount) as total FROM bills WHERE shopId = ? AND date >= ? AND date < ?`,
+      [shopId, twoWeeksAgo, weekAgo]
     );
     const prevWeekTotal = prevWeekBills[0]?.total || 0;
 
@@ -645,19 +656,19 @@ export const buildMorningNotification = async () => {
     const now = new Date();
     const dayName = DAY_NAMES_HI[now.getDay()];
 
-    // Check pending pre-orders for today
+    const shopId = await getCurrentShopId();
     const today = getTodayString();
     const dueTodayOrders = await db.getAllAsync(
-      `SELECT COUNT(*) as cnt FROM preorders WHERE status = 'Pending' AND dueDate LIKE ?`,
-      [`${today}%`]
+      `SELECT COUNT(*) as cnt FROM preorders WHERE shopId = ? AND status = 'Pending' AND dueDate LIKE ?`,
+      [shopId, `${today}%`]
     );
     const dueCount = dueTodayOrders[0]?.cnt || 0;
 
     // Yesterday's summary
     const yesterday = getDateDaysAgo(1);
     const yesterdayResult = await db.getAllAsync(
-      `SELECT SUM(totalAmount) as total, COUNT(*) as cnt FROM bills WHERE date LIKE ?`,
-      [`${yesterday}%`]
+      `SELECT SUM(totalAmount) as total, COUNT(*) as cnt FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${yesterday}%`]
     );
     const yesterdaySales = yesterdayResult[0]?.total || 0;
     const yesterdayBills = yesterdayResult[0]?.cnt || 0;
@@ -686,18 +697,19 @@ export const buildMiddayNotification = async () => {
 
     const today = getTodayString();
 
+    const shopId = await getCurrentShopId();
     // Today's progress so far
     const todayResult = await db.getAllAsync(
-      `SELECT SUM(totalAmount) as total, COUNT(*) as cnt FROM bills WHERE date LIKE ?`,
-      [`${today}%`]
+      `SELECT SUM(totalAmount) as total, COUNT(*) as cnt FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${today}%`]
     );
     const todaySales = todayResult[0]?.total || 0;
     const todayBills = todayResult[0]?.cnt || 0;
 
     // Get expected daily target (last 30 days avg)
     const last30 = await db.getAllAsync(
-      `SELECT SUM(totalAmount) as total, COUNT(DISTINCT substr(date, 1, 10)) as days FROM bills WHERE date >= ?`,
-      [getDateDaysAgo(30)]
+      `SELECT SUM(totalAmount) as total, COUNT(DISTINCT substr(date, 1, 10)) as days FROM bills WHERE shopId = ? AND date >= ?`,
+      [shopId, getDateDaysAgo(30)]
     );
     const avgDaily = (last30[0]?.total && last30[0]?.days) 
       ? Math.round(last30[0].total / last30[0].days) 

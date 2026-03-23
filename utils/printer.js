@@ -6,7 +6,7 @@ import * as Print from 'expo-print';
  * Print width: ~48mm (after margins)
  * Monospace-style layout for perfect alignment
  */
-export const printThermalReceipt = async (billObj, shopUpiId = '') => {
+export const printThermalReceipt = async (billObj, shopUpiId = '', shopName = 'Your Shop') => {
   const {
     clientName,
     items,
@@ -33,7 +33,7 @@ export const printThermalReceipt = async (billObj, shopUpiId = '') => {
   });
 
   // Bill number: TM-YYYYMMDD-HHMM
-  const billNo = `TM${String(billDate.getDate()).padStart(2, '0')}${String(billDate.getMonth() + 1).padStart(2, '0')}-${String(billDate.getHours()).padStart(2, '0')}${String(billDate.getMinutes()).padStart(2, '0')}`;
+  const billNo = `B${String(billDate.getDate()).padStart(2, '0')}${String(billDate.getMonth() + 1).padStart(2, '0')}-${String(billDate.getHours()).padStart(2, '0')}${String(billDate.getMinutes()).padStart(2, '0')}`;
 
   const subTotal = totalAmount + (discount || 0);
   const totalQty = items.reduce((sum, item) => sum + item.quantity, 0);
@@ -63,7 +63,7 @@ export const printThermalReceipt = async (billObj, shopUpiId = '') => {
       <div class="dashed-line"></div>
       <p class="qr-label">SCAN TO PAY</p>
       <img class="qr-img" src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-        `upi://pay?pa=${shopUpiId}&pn=Tata Matching Center&am=${totalAmount}&cu=INR`
+        `upi://pay?pa=${shopUpiId}&pn=${shopName}&am=${totalAmount}&cu=INR`
       )}" />
       <p class="qr-amount">₹${totalAmount.toFixed(0)}</p>
       <p class="qr-upi">${shopUpiId}</p>
@@ -296,10 +296,8 @@ export const printThermalReceipt = async (billObj, shopUpiId = '') => {
       <body>
         <!-- ═══════ HEADER ═══════ -->
         <div class="header">
-          <div class="shop-name">TATA MATCHING</div>
-          <div class="shop-sub">PREMIUM FABRIC HOUSE</div>
-          <div class="shop-sub">Retail & Wholesale</div>
-          <div class="shop-phone">📞 9313361388 | 9898399814</div>
+          <div class="shop-name">${shopName.toUpperCase()}</div>
+          <div class="shop-sub">Bill Receipt</div>
         </div>
 
         <div class="double-line"></div>
@@ -370,15 +368,8 @@ export const printThermalReceipt = async (billObj, shopUpiId = '') => {
           <div class="dashed-line"></div>
           <div class="thank-you">★ THANK YOU ★</div>
           <p class="footer-note">Visit Again!</p>
-          <p class="footer-note">Goods once sold will not be returned</p>
 
-          <div class="promo-box">
-            <p class="promo-title">હોલસેલ માં મળશે:</p>
-            <p>ચણિયા, સાડી, કાપડ, ગાઉન, ચણિયા ચોળી,</p>
-            <p>અસ્તર, ફોલ, દોરો - બધું જ મળી જશે</p>
-          </div>
-
-          <p class="powered">Powered by TataCal</p>
+          <p class="powered">Powered by SmartBill</p>
         </div>
 
         <div style="height:8px;"></div>

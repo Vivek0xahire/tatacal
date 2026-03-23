@@ -7,10 +7,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { savePreOrder, getPreOrders, completePreOrder, deletePreOrder, updatePreOrder, clearAllLocalPreorders } from '../utils/database';
 import { deleteRemoteItem } from '../utils/sync';
+import UpgradeModal from '../components/UpgradeModal';
 
 import Toast from 'react-native-root-toast';
 
 import { COLORS } from '../constants/theme';
+import { getShopDataLocal } from '../utils/shopStorage';
 
 // Sub-components
 import PreOrderForm from '../components/preorder/PreOrderForm';
@@ -50,9 +52,22 @@ export default function PreOrderScreen({ navigation }) {
   const [dueDate, setDueDate] = useState(new Date());
   const [showPicker, setShowPicker] = useState(false);
 
+  const [shopFeatures, setShopFeatures] = useState({ preorders: true });
+  const [upgradeModalVisible, setUpgradeModalVisible] = useState(false);
+
   useEffect(() => {
     loadOrders();
+    fetchShopProfile();
   }, []);
+
+  const fetchShopProfile = async () => {
+    try {
+      const profile = await getShopDataLocal();
+      if (profile && profile.features) {
+        setShopFeatures(profile.features);
+      }
+    } catch {}
+  };
 
   const loadOrders = async () => {
     const data = await getPreOrders();
@@ -250,7 +265,7 @@ export default function PreOrderScreen({ navigation }) {
     ]);
   };
 
-  const handleWhatsApp = useCallback((item) => {
+  const handleWhatsApp = useCallback(async (item) => {
     if (!item.mobileNumber) {
         Toast.show('Error: No mobile number', {
            duration: Toast.durations.SHORT,
@@ -263,9 +278,17 @@ export default function PreOrderScreen({ navigation }) {
     let phone = item.mobileNumber.replace(/[^\d]/g, '');
     if (phone.length === 10) phone = '91' + phone;
 
+    let dShopName = 'Your Shop';
+    try {
+      const shopProfile = await getShopDataLocal();
+      if (shopProfile?.shopName) dShopName = shopProfile.shopName;
+    } catch {
+      // ignore
+    }
+
     const bal = (parseFloat(item.totalAmount||0) - parseFloat(item.tokenNumber||0)).toFixed(0);
     const date = item.dueDate ? new Date(item.dueDate).toDateString() : 'N/A';
-    const msg = `${item.clientName} Bhai Namaste 🙏,\n\nAapka order aa chuka hai (Ready hai).\n\n📦 Token/Adv: ₹${item.tokenNumber}\n🧾 Total: ₹${item.totalAmount}\n💰 Balance: ₹${bal}\n📅 Due Date: ${date}\n\nJaldi aakar le jayein. Thank you!`;
+    const msg = `${item.clientName} Bhai Namaste 🙏,\n\nAapka order aa chuka hai (Ready hai).\n\n📦 Token/Adv: ₹${item.tokenNumber}\n🧾 Total: ₹${item.totalAmount}\n💰 Balance: ₹${bal}\n📅 Due Date: ${date}\n\nJaldi aakar le jayein. Thank you! - ${dShopName}`;
     
     Linking.openURL(`whatsapp://send?phone=${phone}&text=${encodeURIComponent(msg)}`);
   }, []);
@@ -277,6 +300,30 @@ export default function PreOrderScreen({ navigation }) {
       const q = searchQuery.toLowerCase();
       return matchTab && (cName.includes(q) || tNum.includes(q));
   });
+
+  if (shopFeatures.preorders === false) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top }]}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 8 }}>
+             <Text style={styles.backText}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.title}>Bookings</Text>
+          <View style={{ marginLeft: 'auto', padding: 8 }} />
+        </View>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: COLORS.surface, margin: 16, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border }}>
+           <Text style={{ fontSize: 50, marginBottom: 16 }}>🔒</Text>
+           <Text style={{ fontSize: 22, fontWeight: 'bold', color: COLORS.text, marginBottom: 8, textAlign: 'center' }}>Bookings Locked</Text>
+           <Text style={{ textAlign: 'center', color: COLORS.textSecondary, marginBottom: 24, fontSize: 15, lineHeight: 22 }}>
+             Please buy a premium subscription to unlock this feature. Contact the admin for assistance.
+           </Text>
+           <TouchableOpacity style={{ backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8, elevation: 2 }} onPress={() => setUpgradeModalVisible(true)}>
+              <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>Upgrade Now 🚀</Text>
+           </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]} {...panResponder.panHandlers}>
@@ -318,6 +365,12 @@ export default function PreOrderScreen({ navigation }) {
         />
         
       </ScrollView>
+
+      <UpgradeModal
+        visible={upgradeModalVisible}
+        featureName="Pre-Orders & Bookings"
+        onClose={() => setUpgradeModalVisible(false)}
+      />
     </View>
   );
 }

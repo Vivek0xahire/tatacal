@@ -1,10 +1,23 @@
 import * as SQLite from 'expo-sqlite';
 import uuid from 'react-native-uuid';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Gets currently logged-in shopId from local storage (shopStorage cache)
+export const getCurrentShopId = async () => {
+  try {
+    const raw = await AsyncStorage.getItem('@shop_profile_data');
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    return data?.uid || data?.shopId || null;
+  } catch {
+    return null;
+  }
+};
 
 // Open Database
 let db;
 try {
-  db = SQLite.openDatabaseSync('smartcal.db');
+  db = SQLite.openDatabaseSync('smartbill_saas.db');
 } catch (e) {
   console.log('Error opening database', e);
 }
@@ -21,7 +34,8 @@ export const initDatabase = async () => {
         totalAmount REAL NOT NULL,
         date TEXT NOT NULL,
         items TEXT NOT NULL, -- Store items as JSON string
-        firebaseId TEXT -- ID from Firebase to avoid duplicates
+        firebaseId TEXT, -- ID from Firebase to avoid duplicates
+        shopId TEXT -- ID of the shop this bill belongs to
       );
     `);
     
@@ -50,9 +64,17 @@ export const initDatabase = async () => {
       }
     }
 
-    // Default existing bills to 'Vivek'
+    // Default existing bills to shop name (or 'Owner' if not available)
     try {
-      await db.execAsync(`UPDATE bills SET workerName = 'Vivek' WHERE workerName IS NULL OR workerName = ''`);
+      let defaultName = 'Owner';
+      try {
+        const raw = await AsyncStorage.getItem('@shop_profile_data');
+        if (raw) {
+          const shopData = JSON.parse(raw);
+          if (shopData?.shopName) defaultName = shopData.shopName;
+        }
+      } catch {}
+      await db.execAsync(`UPDATE bills SET workerName = '${defaultName.replace(/'/g, "''")}' WHERE workerName IS NULL OR workerName = ''`);
     } catch (e) {
       console.log('workerName update error:', e);
     }
@@ -75,6 +97,31 @@ export const initDatabase = async () => {
       } catch (e) {
         console.log('uuid column error:', e);
       }
+    }
+
+    // 4. Add shopId if missing
+    if (!columns.includes('shopId')) {
+      try {
+        await db.execAsync('ALTER TABLE bills ADD COLUMN shopId TEXT;');
+        console.log('Column shopId added to bills');
+      } catch (e) {
+        console.log('shopId column error:', e);
+      }
+    }
+
+    // 5. Migrate NULL shopIds to current shop for existing data
+    try {
+      const currentId = await getCurrentShopId();
+      if (currentId) {
+        await db.runAsync('UPDATE bills SET shopId = ? WHERE shopId IS NULL', [currentId]);
+        await db.runAsync('UPDATE upi_ids SET shopId = ? WHERE shopId IS NULL', [currentId]);
+        await db.runAsync('UPDATE preorders SET shopId = ? WHERE shopId IS NULL', [currentId]);
+        await db.runAsync('UPDATE workers SET shopId = ? WHERE shopId IS NULL', [currentId]);
+        await db.runAsync('UPDATE categories SET shopId = ? WHERE shopId IS NULL', [currentId]);
+        console.log('Migrated NULL shopIds across all tables');
+      }
+    } catch (e) {
+      console.log('shopId migration error:', e);
     }
 
     // 4. Add discount column if missing (was not in original schema)
@@ -111,7 +158,8 @@ export const initDatabase = async () => {
         status TEXT DEFAULT 'Pending',
         orderDate TEXT,
         firebaseId TEXT,
-        isSynced INTEGER DEFAULT 0
+        isSynced INTEGER DEFAULT 0,
+        shopId TEXT
       );
     `);
 
@@ -123,6 +171,10 @@ export const initDatabase = async () => {
            await db.execAsync('ALTER TABLE upi_ids ADD COLUMN firebaseId TEXT;');
            await db.execAsync('ALTER TABLE upi_ids ADD COLUMN isSynced INTEGER DEFAULT 0;');
            console.log('Added UPI sync cols');
+        }
+        if (!upiCols.includes('shopId')) {
+           await db.execAsync('ALTER TABLE upi_ids ADD COLUMN shopId TEXT;');
+           console.log('Added shopId col to UPI IDs');
         }
       } catch (e) { console.log('UPI upgrade error:', e); }
 
@@ -147,6 +199,10 @@ export const initDatabase = async () => {
          await db.execAsync('ALTER TABLE preorders ADD COLUMN uuid TEXT;');
          console.log('Added UUID col to preorders');
       }
+      if (!preCols.includes('shopId')) {
+         await db.execAsync('ALTER TABLE preorders ADD COLUMN shopId TEXT;');
+         console.log('Added shopId col to preorders');
+      }
 
       // Indexes for Performance
       await db.execAsync('CREATE INDEX IF NOT EXISTS idx_preorder_status ON preorders(status);');
@@ -170,7 +226,8 @@ export const initDatabase = async () => {
         name TEXT NOT NULL,
         isDefault INTEGER DEFAULT 0,
         firebaseId TEXT,
-        isSynced INTEGER DEFAULT 0
+        isSynced INTEGER DEFAULT 0,
+        shopId TEXT
       );
     `);
 
@@ -182,24 +239,47 @@ export const initDatabase = async () => {
          await db.execAsync('ALTER TABLE workers ADD COLUMN firebaseId TEXT;');
          await db.execAsync('ALTER TABLE workers ADD COLUMN isSynced INTEGER DEFAULT 0;');
       }
+      if (!wCols.includes('shopId')) {
+         await db.execAsync('ALTER TABLE workers ADD COLUMN shopId TEXT;');
+         console.log('Added shopId col to workers');
+      }
     } catch (e) { console.log('Worker upgrade error:', e); }
 
-    // Seed default worker array if first time
+    // Seed default worker array if first time — use shop name dynamically
     try {
-       const existingWorkers = await db.getAllAsync('SELECT * FROM workers');
-       if (existingWorkers.length === 0) {
-         await db.runAsync('INSERT INTO workers (name, isDefault) VALUES (?, ?)', ['Vivek', 1]);
-         console.log('Seeded default worker: Vivek');
+       const shopId = await getCurrentShopId();
+       if (shopId) {
+         const existingWorkers = await db.getAllAsync('SELECT * FROM workers WHERE shopId = ?', [shopId]);
+         if (existingWorkers.length === 0) {
+           let defaultWorkerName = 'Owner';
+           try {
+             const raw = await AsyncStorage.getItem('@shop_profile_data');
+             if (raw) {
+               const shopData = JSON.parse(raw);
+               if (shopData?.shopName) defaultWorkerName = shopData.shopName;
+             }
+           } catch {}
+           await db.runAsync('INSERT INTO workers (name, isDefault, shopId) VALUES (?, ?, ?)', [defaultWorkerName, 1, shopId]);
+           console.log('Seeded default worker:', defaultWorkerName);
+         }
        }
-    } catch(e) {}
+    } catch {}
     
-    // Legacy app_settings seed (we'll still keep the key just in case)
+    // Legacy app_settings seed
     try {
       const existingWorkerSetting = await db.getFirstAsync('SELECT value FROM app_settings WHERE key = ?', ['default_worker']);
       if (!existingWorkerSetting || !existingWorkerSetting.value) {
-        await db.runAsync('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)', ['default_worker', 'Vivek']);
+        let defaultWorkerName = 'Owner';
+        try {
+          const raw = await AsyncStorage.getItem('@shop_profile_data');
+          if (raw) {
+            const shopData = JSON.parse(raw);
+            if (shopData?.shopName) defaultWorkerName = shopData.shopName;
+          }
+        } catch {}
+        await db.runAsync('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)', ['default_worker', defaultWorkerName]);
       }
-    } catch (e) {}
+    } catch {}
 
     // Create Categories Table
     await db.execAsync(`
@@ -207,9 +287,27 @@ export const initDatabase = async () => {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
         prices TEXT NOT NULL,
-        isDefault INTEGER DEFAULT 0
+        isDefault INTEGER DEFAULT 0,
+        shopId TEXT,
+        firebaseId TEXT,
+        isSynced INTEGER DEFAULT 0
       );
     `);
+
+    // Upgrade Categories: Add sync cols if missing
+    try {
+      const catInfo = await db.getAllAsync('PRAGMA table_info(categories);');
+      const catCols = catInfo.map(c => c.name);
+      if (!catCols.includes('firebaseId')) {
+        await db.execAsync('ALTER TABLE categories ADD COLUMN firebaseId TEXT;');
+        await db.execAsync('ALTER TABLE categories ADD COLUMN isSynced INTEGER DEFAULT 0;');
+        console.log('Added category sync cols');
+      }
+      if (!catCols.includes('shopId')) {
+        await db.execAsync('ALTER TABLE categories ADD COLUMN shopId TEXT;');
+        console.log('Added shopId col to categories');
+      }
+    } catch (e) { console.log('Category upgrade error:', e); }
 
     console.log('Database initialized successfully');
   } catch (error) {
@@ -218,14 +316,17 @@ export const initDatabase = async () => {
 };
 
 // ==========================================
-// App Settings (Key-Value Store)
+// App Settings (Key-Value Store) — per-shop
+// Each key is prefixed with shopId for isolation
 // ==========================================
 export const saveAppSetting = async (key, value) => {
   try {
+    const shopId = await getCurrentShopId();
+    const scopedKey = shopId ? `${shopId}_${key}` : key;
     await db.runAsync(
       `INSERT INTO app_settings (key, value) VALUES (?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      [key, value]
+      [scopedKey, value]
     );
     return { success: true };
   } catch (error) {
@@ -236,10 +337,19 @@ export const saveAppSetting = async (key, value) => {
 
 export const getAppSetting = async (key, defaultValue = null) => {
   try {
-    const result = await db.getFirstAsync(
+    const shopId = await getCurrentShopId();
+    const scopedKey = shopId ? `${shopId}_${key}` : key;
+    let result = await db.getFirstAsync(
       'SELECT value FROM app_settings WHERE key = ?',
-      [key]
+      [scopedKey]
     );
+    // Fallback to non-scoped key (for backwards compatibility)
+    if (!result && shopId) {
+      result = await db.getFirstAsync(
+        'SELECT value FROM app_settings WHERE key = ?',
+        [key]
+      );
+    }
     return result ? result.value : defaultValue;
   } catch (error) {
     console.error('Get Setting Error:', error);
@@ -266,9 +376,10 @@ export const addUpiId = async (value, label) => {
     const existing = await db.getAllAsync('SELECT * FROM upi_ids');
     const isDefault = existing.length === 0 ? 1 : 0;
     
+    const shopId = await getCurrentShopId();
     await db.runAsync(
-      'INSERT INTO upi_ids (value, label, isDefault) VALUES (?, ?, ?)',
-      [value, label, isDefault]
+      'INSERT INTO upi_ids (value, label, isDefault, shopId) VALUES (?, ?, ?, ?)',
+      [value, label, isDefault, shopId]
     );
     return { success: true };
   } catch (error) {
@@ -278,7 +389,8 @@ export const addUpiId = async (value, label) => {
 
 export const getUpiIds = async () => {
   try {
-    const ids = await db.getAllAsync('SELECT * FROM upi_ids ORDER BY isDefault DESC, id DESC');
+    const shopId = await getCurrentShopId();
+    const ids = await db.getAllAsync('SELECT * FROM upi_ids WHERE shopId = ? ORDER BY isDefault DESC, id DESC', [shopId]);
     return { success: true, ids };
   } catch (error) {
     return { success: false, error: error.message };
@@ -287,12 +399,12 @@ export const getUpiIds = async () => {
 
 export const deleteUpiId = async (id) => {
   try {
+    const shopId = await getCurrentShopId();
     const numericId = Number(id);
-    // Get the UPI ID first to check for firebaseId
-    const upiId = await db.getFirstAsync('SELECT * FROM upi_ids WHERE id = ?', [numericId]);
+    const upiId = await db.getFirstAsync('SELECT * FROM upi_ids WHERE id = ? AND shopId = ?', [numericId, shopId]);
+    if (!upiId) return { success: false, error: 'UPI ID not found' };
     
-    await db.runAsync('DELETE FROM upi_ids WHERE id = ?', [numericId]);
-    
+    await db.runAsync('DELETE FROM upi_ids WHERE id = ? AND shopId = ?', [numericId, shopId]);
     return { success: true, firebaseId: upiId?.firebaseId };
   } catch (error) {
     return { success: false, error: error.message };
@@ -301,9 +413,10 @@ export const deleteUpiId = async (id) => {
 
 export const setDefaultUpiId = async (id) => {
   try {
+    const shopId = await getCurrentShopId();
     const numericId = Number(id);
-    await db.runAsync('UPDATE upi_ids SET isDefault = 0'); // Reset all
-    await db.runAsync('UPDATE upi_ids SET isDefault = 1 WHERE id = ?', [numericId]); // Set new
+    await db.runAsync('UPDATE upi_ids SET isDefault = 0 WHERE shopId = ?', [shopId]);
+    await db.runAsync('UPDATE upi_ids SET isDefault = 1 WHERE id = ? AND shopId = ?', [numericId, shopId]);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
@@ -315,20 +428,11 @@ export const setDefaultUpiId = async (id) => {
 // ==========================================
 export const addWorker = async (name) => {
   try {
-    await db.execAsync(`
-      CREATE TABLE IF NOT EXISTS workers (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        isDefault INTEGER DEFAULT 0,
-        firebaseId TEXT,
-        isSynced INTEGER DEFAULT 0
-      );
-    `);
-
-    const existing = await db.getAllAsync('SELECT * FROM workers');
+    const shopId = await getCurrentShopId();
+    const existing = await db.getAllAsync('SELECT * FROM workers WHERE shopId = ?', [shopId]);
     const isDefault = existing.length === 0 ? 1 : 0;
     
-    await db.runAsync('INSERT INTO workers (name, isDefault) VALUES (?, ?)', [name.trim(), isDefault]);
+    await db.runAsync('INSERT INTO workers (name, isDefault, shopId) VALUES (?, ?, ?)', [name.trim(), isDefault, shopId]);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
@@ -337,7 +441,8 @@ export const addWorker = async (name) => {
 
 export const getWorkers = async () => {
   try {
-    const list = await db.getAllAsync('SELECT * FROM workers ORDER BY name ASC');
+    const shopId = await getCurrentShopId();
+    const list = await db.getAllAsync('SELECT * FROM workers WHERE shopId = ? ORDER BY name ASC', [shopId]);
     return { success: true, workers: list };
   } catch (e) {
     return { success: false, error: e.message };
@@ -357,9 +462,10 @@ export const deleteWorker = async (id) => {
 
 export const setDefaultWorker = async (id) => {
   try {
+    const shopId = await getCurrentShopId();
     const numericId = Number(id);
-    await db.runAsync('UPDATE workers SET isDefault = 0');
-    await db.runAsync('UPDATE workers SET isDefault = 1 WHERE id = ?', [numericId]);
+    await db.runAsync('UPDATE workers SET isDefault = 0 WHERE shopId = ?', [shopId]);
+    await db.runAsync('UPDATE workers SET isDefault = 1 WHERE id = ? AND shopId = ?', [numericId, shopId]);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
@@ -380,38 +486,30 @@ export const updateWorkerSyncStatus = async (localId, firebaseId) => {
 // ==========================================
 export const saveBill = async (billData) => {
   try {
+    const shopId = await getCurrentShopId();
     const { clientName, items, totalQuantity, totalAmount, date, mobileNumber, discount = 0, workerName = '' } = billData;
     const itemsJson = JSON.stringify(items);
     
-    // Using current date ISO string if not provided
     const billDate = date || new Date().toISOString(); 
     const mobile = mobileNumber || '';
-    const billUuid = billData.uuid || uuid.v4(); // Generate UUID if not provided
-
+    const billUuid = billData.uuid || uuid.v4(); 
 
     try {
       await db.runAsync(
-        'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount, workerName) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount, workerName]
+        'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount, workerName, shopId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount, workerName, shopId]
       );
     } catch (insertError) {
-      // Self-healing: If column missing error, add it and retry
       if (insertError.message.includes('has no column named')) {
-        if (insertError.message.includes('discount')) {
-          await db.execAsync('ALTER TABLE bills ADD COLUMN discount REAL DEFAULT 0;');
-        }
-        if (insertError.message.includes('mobileNumber')) {
-          await db.execAsync('ALTER TABLE bills ADD COLUMN mobileNumber TEXT;');
-        }
-        if (insertError.message.includes('uuid')) {
-          await db.execAsync('ALTER TABLE bills ADD COLUMN uuid TEXT;');
-        }
-        if (insertError.message.includes('workerName')) {
-          await db.execAsync('ALTER TABLE bills ADD COLUMN workerName TEXT DEFAULT "";');
-        }
+        if (insertError.message.includes('discount')) await db.execAsync('ALTER TABLE bills ADD COLUMN discount REAL DEFAULT 0;');
+        if (insertError.message.includes('mobileNumber')) await db.execAsync('ALTER TABLE bills ADD COLUMN mobileNumber TEXT;');
+        if (insertError.message.includes('uuid')) await db.execAsync('ALTER TABLE bills ADD COLUMN uuid TEXT;');
+        if (insertError.message.includes('workerName')) await db.execAsync('ALTER TABLE bills ADD COLUMN workerName TEXT DEFAULT "";');
+        if (insertError.message.includes('shopId')) await db.execAsync('ALTER TABLE bills ADD COLUMN shopId TEXT;');
+        
         await db.runAsync(
-          'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount, workerName) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount, workerName]
+          'INSERT INTO bills (clientName, totalQuantity, totalAmount, date, items, mobileNumber, uuid, discount, workerName, shopId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [clientName, totalQuantity, totalAmount, billDate, itemsJson, mobile, billUuid, discount, workerName, shopId]
         );
       } else {
         throw insertError;
@@ -430,10 +528,10 @@ export const saveBill = async (billData) => {
 // ==========================================
 export const getDailyReport = async (dateStr) => {
   try {
-    // Filter by YYYY-MM-DD
+    const shopId = await getCurrentShopId();
     const result = await db.getAllAsync(
-      `SELECT * FROM bills WHERE date LIKE ? ORDER BY date DESC`,
-      [`${dateStr}%`]
+      `SELECT * FROM bills WHERE shopId = ? AND date LIKE ? ORDER BY date DESC`,
+      [shopId, `${dateStr}%`]
     );
 
     // Parse items back to JSON
@@ -462,13 +560,14 @@ export const getDailyReport = async (dateStr) => {
 // ==========================================
 export const getMonthlyReport = async (year, month) => {
   try {
+    const shopId = await getCurrentShopId();
     // Format Month to 'MM' (e.g., '1' -> '01')
     const formattedMonth = month.toString().padStart(2, '0');
     const searchStr = `${year}-${formattedMonth}`;
 
     const result = await db.getAllAsync(
-      `SELECT * FROM bills WHERE date LIKE ? ORDER BY date DESC`,
-      [`${searchStr}%`]
+      `SELECT * FROM bills WHERE shopId = ? AND date LIKE ? ORDER BY date DESC`,
+      [shopId, `${searchStr}%`]
     );
 
     const bills = result.map(bill => ({
@@ -494,12 +593,13 @@ export const getMonthlyReport = async (year, month) => {
 // ==========================================
 export const getDailySalesForMonth = async (year, month) => {
   try {
+    const shopId = await getCurrentShopId();
     const formattedMonth = month.toString().padStart(2, '0');
     const searchStr = `${year}-${formattedMonth}`;
 
     const result = await db.getAllAsync(
-      `SELECT date, SUM(totalAmount) as sales FROM bills WHERE date LIKE ? GROUP BY DATE(date) ORDER BY date ASC`,
-      [`${searchStr}%`]
+      `SELECT date, SUM(totalAmount) as sales FROM bills WHERE shopId = ? AND date LIKE ? GROUP BY DATE(date) ORDER BY date ASC`,
+      [shopId, `${searchStr}%`]
     );
 
     // Extract day and sales
@@ -523,10 +623,11 @@ export const getTopSellingPrices = async (year, month, limit = 5) => {
     const formattedMonth = month.toString().padStart(2, '0');
     const searchStr = `${year}-${formattedMonth}`;
 
+    const shopId = await getCurrentShopId();
     // Get all bills for the month
     const bills = await db.getAllAsync(
-      `SELECT items FROM bills WHERE date LIKE ?`,
-      [`${searchStr}%`]
+      `SELECT items FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${searchStr}%`]
     );
 
     // Parse items and aggregate by price
@@ -568,10 +669,11 @@ export const getTopSellingPricesForDate = async (dateIsoString, limit = 5) => {
   try {
     const searchStr = dateIsoString; // Input is YYYY-MM-DD
 
+    const shopId = await getCurrentShopId();
     // Get all bills for the day
     const bills = await db.getAllAsync(
-      `SELECT items FROM bills WHERE date LIKE ?`,
-      [`${searchStr}%`]
+      `SELECT items FROM bills WHERE shopId = ? AND date LIKE ?`,
+      [shopId, `${searchStr}%`]
     );
 
     // Parse items and aggregate by price
@@ -612,8 +714,8 @@ export const getTopSellingPricesForDate = async (dateIsoString, limit = 5) => {
 export const getTopSellingCategoriesForDate = async (dateIsoString, limit = 5) => {
   try {
     const searchStr = dateIsoString;
-
-    const bills = await db.getAllAsync(`SELECT items FROM bills WHERE date LIKE ?`, [`${searchStr}%`]);
+    const shopId = await getCurrentShopId();
+    const bills = await db.getAllAsync(`SELECT items FROM bills WHERE shopId = ? AND date LIKE ?`, [shopId, `${searchStr}%`]);
 
     const catMap = {};
     bills.forEach(bill => {
@@ -646,8 +748,8 @@ export const getTopSellingCategoriesForMonth = async (year, month, limit = 5) =>
   try {
     const formattedMonth = month.toString().padStart(2, '0');
     const searchStr = `${year}-${formattedMonth}`;
-
-    const bills = await db.getAllAsync(`SELECT items FROM bills WHERE date LIKE ?`, [`${searchStr}%`]);
+    const shopId = await getCurrentShopId();
+    const bills = await db.getAllAsync(`SELECT items FROM bills WHERE shopId = ? AND date LIKE ?`, [shopId, `${searchStr}%`]);
 
     const catMap = {};
     bills.forEach(bill => {
@@ -678,13 +780,14 @@ export const getTopSellingCategoriesForMonth = async (year, month, limit = 5) =>
 // ==========================================
 export const getTopSellingCategories = async (year, selectedMonths = []) => {
   try {
-     let query = `SELECT items FROM bills WHERE date LIKE ?`;
-     let params = [`${year}-%`];
+     const shopId = await getCurrentShopId();
+     let query = `SELECT items FROM bills WHERE shopId = ? AND date LIKE ?`;
+     let params = [shopId, `${year}-%`];
 
      if (selectedMonths && selectedMonths.length > 0) {
         const placeholders = selectedMonths.map(() => `date LIKE ?`).join(' OR ');
-        query = `SELECT items FROM bills WHERE (${placeholders})`;
-        params = selectedMonths.map(m => `${year}-${m}-%`);
+        query = `SELECT items FROM bills WHERE shopId = ? AND (${placeholders})`;
+        params = [shopId, ...selectedMonths.map(m => `${year}-${m}-%`)];
      }
 
      const bills = await db.getAllAsync(query, params);
@@ -724,6 +827,7 @@ export const getTopSellingCategories = async (year, selectedMonths = []) => {
 // ==========================================
 export const getCustomersWithMobile = async () => {
   try {
+    const shopId = await getCurrentShopId();
     const result = await db.getAllAsync(
       `SELECT 
         mobileNumber, 
@@ -732,9 +836,10 @@ export const getCustomersWithMobile = async () => {
         COUNT(*) as visitCount, 
         MAX(date) as lastVisit 
       FROM bills 
-      WHERE mobileNumber IS NOT NULL AND mobileNumber != '' 
+      WHERE shopId = ? AND mobileNumber IS NOT NULL AND mobileNumber != '' 
       GROUP BY mobileNumber 
-      ORDER BY totalSpent DESC`
+      ORDER BY totalSpent DESC`,
+      [shopId]
     );
 
     return { success: true, customers: result };
@@ -749,6 +854,7 @@ export const getCustomersWithMobile = async () => {
 // ==========================================
 export const getTopBuyers = async (limit = 10) => {
   try {
+    const shopId = await getCurrentShopId();
     // Group by Client Name and Sum Amount
     const result = await db.getAllAsync(`
       SELECT 
@@ -757,10 +863,11 @@ export const getTopBuyers = async (limit = 10) => {
         SUM(totalQuantity) as totalQuantity, 
         SUM(totalAmount) as totalPurchases 
       FROM bills 
+      WHERE shopId = ?
       GROUP BY clientName 
       ORDER BY totalPurchases DESC 
       LIMIT ?
-    `, [limit]);
+    `, [shopId, limit]);
 
     return { success: true, topBuyers: result };
   } catch (error) {
@@ -772,15 +879,14 @@ export const getTopBuyers = async (limit = 10) => {
 // ==========================================
 // 5. Delete Bill
 // ==========================================
-// ==========================================
-// 5. Delete Bill
-// ==========================================
 export const deleteBill = async (id) => {
   try {
-    // Get the bill first to check for firebaseId
-    const bill = await db.getFirstAsync('SELECT * FROM bills WHERE id = ?', [id]);
+    const shopId = await getCurrentShopId();
+    // Get the bill first to check for firebaseId and ensure ownership
+    const bill = await db.getFirstAsync('SELECT * FROM bills WHERE id = ? AND shopId = ?', [id, shopId]);
+    if (!bill) return { success: false, error: 'Bill not found or access denied' };
     
-    await db.runAsync('DELETE FROM bills WHERE id = ?', [id]);
+    await db.runAsync('DELETE FROM bills WHERE id = ? AND shopId = ?', [id, shopId]);
     
     return { success: true, firebaseId: bill?.firebaseId };
   } catch (error) {
@@ -794,7 +900,8 @@ export const deleteBill = async (id) => {
 // ==========================================
 export const getAllBills = async () => {
   try {
-    const result = await db.getAllAsync('SELECT * FROM bills');
+    const shopId = await getCurrentShopId();
+    const result = await db.getAllAsync('SELECT * FROM bills WHERE shopId = ?', [shopId]);
     return { 
       success: true, 
       bills: result.map(b => ({ ...b, items: JSON.parse(b.items) })) 
@@ -824,38 +931,16 @@ export const updateBillSyncStatus = async (localId, firebaseId) => {
 // ==========================================
 export const savePreOrder = async (data) => {
   try {
-    const { clientName, mobileNumber, photoUri, notes, tokenNumber, dueDate, notificationId, totalAmount } = data;
-    // Preserve original orderDate if provided (important for sync downloads)
+    const shopId = await getCurrentShopId();
+    const { clientName, mobileNumber, photoUri, notes, tokenNumber, dueDate, notificationId, totalAmount, status = 'Pending', firebaseId = null } = data;
     const orderDate = data.orderDate || new Date().toISOString();
-    const orderUuid = data.uuid || uuid.v4(); // Generate UUID if not provided
-    const status = data.status || 'Pending'; // Preserve status from remote
-    const firebaseId = data.firebaseId || null; // Preserve firebaseId from remote
-    
-    // Self-healing: Ensure table exists
-    await db.execAsync(`
-      CREATE TABLE IF NOT EXISTS preorders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        clientName TEXT,
-        mobileNumber TEXT,
-        photoUri TEXT,
-        notes TEXT,
-        tokenNumber TEXT,
-        status TEXT DEFAULT 'Pending',
-        orderDate TEXT,
-        dueDate TEXT,
-        notificationId TEXT,
-        totalAmount TEXT,
-        firebaseId TEXT,
-        isSynced INTEGER DEFAULT 0
-      );
-    `);
-
+    const orderUuid = data.uuid || uuid.v4();
     const isSynced = firebaseId ? 1 : 0;
 
     const result = await db.runAsync(
-      `INSERT INTO preorders (clientName, mobileNumber, photoUri, notes, tokenNumber, status, orderDate, dueDate, notificationId, totalAmount, uuid, firebaseId, isSynced) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [clientName, mobileNumber, photoUri, notes, tokenNumber, status, orderDate, dueDate, notificationId, totalAmount, orderUuid, firebaseId, isSynced]
+      `INSERT INTO preorders (clientName, mobileNumber, photoUri, notes, tokenNumber, status, orderDate, dueDate, notificationId, totalAmount, uuid, firebaseId, isSynced, shopId) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [clientName, mobileNumber, photoUri, notes, tokenNumber, status, orderDate, dueDate, notificationId, totalAmount, orderUuid, firebaseId, isSynced, shopId]
     );
     return { success: true, id: result.lastInsertRowId };
   } catch (error) {
@@ -865,11 +950,11 @@ export const savePreOrder = async (data) => {
 
 export const addPreOrder = async (data) => {
   try {
+    const shopId = await getCurrentShopId();
     const uid = uuid.v4();
     const isSynced = 0;
     const itemsJson = typeof data.items === 'string' ? data.items : JSON.stringify(data.items);
     
-    // Convert current amount fields using || to handle empty string as valid numbers
     const finalAmountVal = parseFloat(data.totalAmount) || 0;
     const paidAmountVal = parseFloat(data.amountPaid) || 0;
 
@@ -877,12 +962,12 @@ export const addPreOrder = async (data) => {
       `INSERT INTO preorders (
         clientName, mobileNumber, items, totalQuantity, 
         tokenNumber, status, orderDate, firebaseId, isSynced, dueDate,
-        totalAmount, amountPaid
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        totalAmount, amountPaid, shopId
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         data.clientName, data.mobileNumber || '', itemsJson, data.totalQuantity,
         data.tokenNumber, 'Pending', new Date().toISOString(), uid, isSynced, data.dueDate || '',
-        finalAmountVal.toString(), paidAmountVal.toString()
+        finalAmountVal.toString(), paidAmountVal.toString(), shopId
       ]
     );
     return { success: true };
@@ -893,11 +978,14 @@ export const addPreOrder = async (data) => {
 
 export const getPreOrders = async (status = 'All') => {
   try {
-    let query = 'SELECT * FROM preorders ORDER BY id DESC';
+    const shopId = await getCurrentShopId();
+    let query = 'SELECT * FROM preorders WHERE shopId = ? ORDER BY id DESC';
+    let params = [shopId];
     if (status !== 'All') {
-      query = `SELECT * FROM preorders WHERE status = '${status}' ORDER BY id DESC`;
+      query = `SELECT * FROM preorders WHERE shopId = ? AND status = ? ORDER BY id DESC`;
+      params = [shopId, status];
     }
-    const orders = await db.getAllAsync(query);
+    const orders = await db.getAllAsync(query, params);
     return { success: true, orders };
   } catch (error) {
     return { success: false, error: error.message };
@@ -906,12 +994,13 @@ export const getPreOrders = async (status = 'All') => {
 
 export const updatePreOrder = async (id, data) => {
   try {
+    const shopId = await getCurrentShopId();
     const { clientName, mobileNumber, photoUri, notes, tokenNumber, dueDate, notificationId, totalAmount } = data;
     await db.runAsync(`
       UPDATE preorders 
       SET clientName=?, mobileNumber=?, photoUri=?, notes=?, tokenNumber=?, dueDate=?, notificationId=?, totalAmount=?, isSynced=0
-      WHERE id = ?
-    `, [clientName, mobileNumber, photoUri, notes, tokenNumber, dueDate, notificationId, totalAmount, id]);
+      WHERE id = ? AND shopId = ?
+    `, [clientName, mobileNumber, photoUri, notes, tokenNumber, dueDate, notificationId, totalAmount, id, shopId]);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
@@ -920,7 +1009,8 @@ export const updatePreOrder = async (id, data) => {
 
 export const completePreOrder = async (id) => {
   try {
-    await db.runAsync("UPDATE preorders SET status = 'Completed', isSynced = 0 WHERE id = ?", [id]);
+    const shopId = await getCurrentShopId();
+    await db.runAsync("UPDATE preorders SET status = 'Completed', isSynced = 0 WHERE id = ? AND shopId = ?", [id, shopId]);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
@@ -929,10 +1019,11 @@ export const completePreOrder = async (id) => {
 
 export const deletePreOrder = async (id) => {
   try {
-    const list = await db.getAllAsync('SELECT notificationId FROM preorders WHERE id = ?', [id]);
+    const shopId = await getCurrentShopId();
+    const list = await db.getAllAsync('SELECT notificationId FROM preorders WHERE id = ? AND shopId = ?', [id, shopId]);
     const notifId = list[0]?.notificationId;
 
-    await db.runAsync('DELETE FROM preorders WHERE id = ?', [id]);
+    await db.runAsync('DELETE FROM preorders WHERE id = ? AND shopId = ?', [id, shopId]);
     return { success: true, notificationId: notifId };
   } catch (error) {
     return { success: false, error: error.message };
@@ -943,7 +1034,11 @@ export const deletePreOrder = async (id) => {
 
 export const getCategories = async () => {
   try {
-    const list = await db.getAllAsync('SELECT * FROM categories ORDER BY id DESC');
+    const shopId = await getCurrentShopId();
+    const list = await db.getAllAsync(
+      'SELECT * FROM categories WHERE shopId = ? OR shopId IS NULL OR shopId = "" ORDER BY id DESC',
+      [shopId]
+    );
     return { success: true, categories: list };
   } catch (e) {
     return { success: false, error: e.message };
@@ -952,7 +1047,8 @@ export const getCategories = async () => {
 
 export const updateCategory = async (id, name, prices) => {
   try {
-    await db.runAsync('UPDATE categories SET name = ?, prices = ? WHERE id = ?', [name, prices, id]);
+    const shopId = await getCurrentShopId();
+    await db.runAsync('UPDATE categories SET name = ?, prices = ? WHERE id = ? AND shopId = ?', [name, prices, id, shopId]);
     return { success: true };
   } catch (e) {
     return { success: false, error: e.message };
@@ -961,7 +1057,11 @@ export const updateCategory = async (id, name, prices) => {
 
 export const addCategory = async (name, prices) => {
   try {
-    await db.runAsync('INSERT INTO categories (name, prices) VALUES (?, ?)', [name, prices]);
+    const shopId = await getCurrentShopId();
+    await db.runAsync(
+      'INSERT INTO categories (name, prices, shopId, isSynced) VALUES (?, ?, ?, 0)',
+      [name, prices || '', shopId || '']
+    );
     return { success: true };
   } catch (e) {
     return { success: false, error: e.message };
@@ -970,8 +1070,45 @@ export const addCategory = async (name, prices) => {
 
 export const deleteCategory = async (id) => {
   try {
-    await db.runAsync('DELETE FROM categories WHERE id = ?', [id]);
+    const shopId = await getCurrentShopId();
+    const cat = await db.getFirstAsync('SELECT * FROM categories WHERE id = ? AND shopId = ?', [Number(id), shopId]);
+    await db.runAsync('DELETE FROM categories WHERE id = ? AND shopId = ?', [Number(id), shopId]);
+    return { success: true, firebaseId: cat?.firebaseId };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+};
+
+export const updateCategorySyncStatus = async (localId, firebaseId) => {
+  try {
+    await db.runAsync('UPDATE categories SET firebaseId = ?, isSynced = 1 WHERE id = ?', [firebaseId, localId]);
     return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// Save category with shopId attached (used syncing downloads)
+export const saveCategoryWithShopId = async (name, prices, shopId, firebaseId) => {
+  try {
+    const result = await db.runAsync(
+      'INSERT INTO categories (name, prices, shopId, firebaseId, isSynced) VALUES (?, ?, ?, ?, 1)',
+      [name, prices || '', shopId || '', firebaseId || '']
+    );
+    return { success: true, id: result.lastInsertRowId };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+};
+
+export const getCategoriesForShop = async (shopId) => {
+  try {
+    // Returns shop-specific categories OR global categories without shopId
+    const list = await db.getAllAsync(
+      'SELECT * FROM categories WHERE shopId = ? OR shopId IS NULL OR shopId = ? ORDER BY id DESC',
+      [shopId, '']
+    );
+    return { success: true, categories: list };
   } catch (e) {
     return { success: false, error: e.message };
   }
@@ -1015,9 +1152,10 @@ export const clearAllLocalPreorders = async () => {
 export const searchBillsByClient = async (query) => {
   try {
     if (!query || query.trim().length === 0) return { success: true, bills: [] };
+    const shopId = await getCurrentShopId();
     const result = await db.getAllAsync(
-      `SELECT * FROM bills WHERE clientName LIKE ? ORDER BY date DESC LIMIT 100`,
-      [`%${query.trim()}%`]
+      `SELECT * FROM bills WHERE shopId = ? AND clientName LIKE ? ORDER BY date DESC LIMIT 100`,
+      [shopId, `%${query.trim()}%`]
     );
     const bills = result.map(b => ({
       ...b,
@@ -1035,10 +1173,11 @@ export const searchBillsByClient = async (query) => {
 // ==========================================
 export const getDashboardData = async (year, selectedMonths) => {
   try {
+    const shopId = await getCurrentShopId();
     // 1. Yearly Overview
     const yearlyRes = await db.getFirstAsync(
-      `SELECT SUM(totalAmount) as total, COUNT(id) as count, SUM(totalQuantity) as qty, SUM(discount) as discount FROM bills WHERE strftime('%Y', date) = ?`,
-      [year]
+      `SELECT SUM(totalAmount) as total, COUNT(id) as count, SUM(totalQuantity) as qty, SUM(discount) as discount FROM bills WHERE shopId = ? AND strftime('%Y', date) = ?`,
+      [shopId, year]
     );
     const yearlyStats = {
       total: yearlyRes?.total || 0,
@@ -1076,7 +1215,7 @@ export const getDashboardData = async (year, selectedMonths) => {
     }
 
     // A. Current Period Data
-    const periodRes = await db.getAllAsync(`SELECT * FROM bills WHERE ${queryWhere}`, queryArgs);
+    const periodRes = await db.getAllAsync(`SELECT * FROM bills WHERE shopId = ? AND ${queryWhere}`, [shopId, ...queryArgs]);
     const bills = periodRes.map(b => ({ 
       ...b, 
       items: JSON.parse(b.items),
@@ -1084,7 +1223,7 @@ export const getDashboardData = async (year, selectedMonths) => {
     }));
     
     // B. Previous Period Data (For Growth Comparison)
-    const prevRes = await db.getFirstAsync(`SELECT SUM(totalAmount) as total FROM bills WHERE ${prevQueryWhere}`, prevQueryArgs);
+    const prevRes = await db.getFirstAsync(`SELECT SUM(totalAmount) as total FROM bills WHERE shopId = ? AND ${prevQueryWhere}`, [shopId, ...prevQueryArgs]);
     const prevTotal = prevRes?.total || 0;
 
     // C. Process Metrics
@@ -1220,8 +1359,8 @@ export const getDashboardData = async (year, selectedMonths) => {
        
        const placeholders = periodMobiles.map(() => '?').join(',');
        const existingRes = await db.getAllAsync(
-         `SELECT DISTINCT mobileNumber FROM bills WHERE date < ? AND mobileNumber IN (${placeholders})`,
-         [startDateStr, ...periodMobiles]
+         `SELECT DISTINCT mobileNumber FROM bills WHERE shopId = ? AND date < ? AND mobileNumber IN (${placeholders})`,
+         [shopId, startDateStr, ...periodMobiles]
        );
        
        const existingSet = new Set(existingRes.map(e => e.mobileNumber));
